@@ -1,0 +1,14 @@
+// Converts a linear color for assignment to ALBEDO.
+//
+// Measured on Godot 4.6.1: the Compatibility renderer applies sRGB-to-linear
+// to whatever a spatial shader writes to ALBEDO (lit and unshaded alike),
+// while Forward+ takes it as linear. Without this, dark colors come out
+// several times too dark on Web/Android.
+vec3 to_albedo(vec3 linear_color) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 c = max(linear_color, vec3(0.0));
+	return mix(pow(c, vec3(1.0 / 2.4)) * 1.055 - 0.055, c * 12.92, lessThan(c, vec3(0.0031308)));
+#else
+	return linear_color;
+#endif
+}

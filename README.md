@@ -148,13 +148,14 @@ The Android controls (tilt & touch) are described in [ANDROID.md](ANDROID.md).
 
 Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 
-- **Terrain** — Infinite Perlin noise terrain with 3 biomes (canyon, mountain, plains), loaded/unloaded dynamically around the player
+- **Terrain** — Endless procedural landscape with 3 biomes (canyon, mountain, plains), rivers and lakes, forests, grass and distant mountain ranges, streamed around the player with level of detail
 - **City** — Dense urban grid with buildings 15–100m tall, tight 8–15m street gaps
 - **Canyon** — Sharp ridged rock walls rising up to ~170m, red-brown to sandy palette, 30–60m valley gaps
 - **Tube** — Infinite enclosed circular tunnel (diameter 40m) with coaster-style curves; colored ring markers and white spine line make curvature readable; up to 5 rival aircraft fly ahead slightly slower than the player
 - **Real-world stages** (`fuji` / `miyajima` / `goldengate` / `towerbridge`) — Download real elevation data at runtime (network required) and build the terrain to fly around. Data: GSI for Japan, AWS Terrain Tiles overseas.
   - Landmarks: a to-scale Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge, built from primitives at real-world coordinates/dimensions
-  - Lighting: the sun is placed at a real astronomical position for the location (Miyajima: winter-solstice sunset; others: equinox, just before sunset)
+  - Mt. Fuji: shading from the full-resolution elevation data, snow cap, volcanic scoria and vegetation zones (fir, golden larch, wind-shaped dwarf larch, pioneer herbs) by real elevation, a sea of clouds, and ~48 km of real surrounding landscape
+  - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-October afternoon; Miyajima: winter-solstice sunset; others: equinox, just before sunset)
   - Water: real-time planar reflection, white spray and rotor ripples when flying low over water
   - Terrain shading based on slope and local relief, so gentle mountains read clearly
 
@@ -167,7 +168,7 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 - **God mode** — Invincibility (bounce off terrain instead of crashing)
 - **Racing drone model** — X-frame drone with spinning propellers and neon LED accents; FPV view with drone frame silhouette, or follow camera
 - **Audio** — Looping synthwave BGM with seamless crossfade, drone propeller sound, procedural crash SFX (generated at runtime)
-- **Quality settings** — Adjusts render distance and mesh resolution; auto mode adapts to FPS
+- **Quality settings** — Adjusts render distance and mesh resolution (Terrain / Fuji: also vegetation, shadows and shader detail); auto mode adapts to FPS
 - **HUD** — Speed, time, quality level
 
 ### PC / Web only
@@ -192,7 +193,12 @@ scripts/
   android_input.gd     # Accelerometer + touch input (Android)
   altitude_slider.gd   # Floating altitude slider overlay (Android)
   settings_manager.gd  # Persistent settings via ConfigFile (Android)
-  terrain_manager.gd   # Procedural terrain chunk management
+  stage_environment.gd # Per-stage sky, fog, sunlight and auto quality (Terrain / Fuji)
+  terrain_manager.gd   # Terrain stage: procedural landscape, quadtree level of detail
+  mountain_scenery.gd  # Mt. Fuji rendering: ground, surroundings, sea of clouds
+  scatter_field.gd     # Streams trees, rocks and grass around the player
+  scatter_library.gd   # Procedural tree, rock and grass meshes
+  procedural_textures.gd  # Runtime-generated noise and foliage textures
   city_manager.gd      # Urban city stage chunk management
   canyon_manager.gd    # Canyon stage chunk management
   tube_manager.gd      # Tube stage: procedural tunnel + rival aircraft
@@ -214,6 +220,14 @@ shaders/
   rival_trail.gdshader
   tube_wall.gdshader
   water_reflection.gdshader
+  realistic_sky.gdshader    # Terrain / Fuji sky, sun and clouds
+  albedo.gdshaderinc        # Renderer-independent color output
+  ground_common.gdshaderinc # Shared ground texturing helpers
+  terrain_ground.gdshader
+  mountain_ground.gdshader
+  foliage.gdshader
+  lake_water.gdshader
+  cloud_sea.gdshader
 ```
 
 ## Known Issues

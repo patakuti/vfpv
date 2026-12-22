@@ -44,8 +44,20 @@ const TILE_SOURCES: Dictionary = {
 # is actually rendered for a specific location.
 const AWS_TERRARIUM_WATER_LEVEL: float = 0.0
 
+const MountainScenery = preload("res://scripts/mountain_scenery.gd")
+
 const LOCATIONS: Dictionary = {
-	"fuji": {"name": "Mt. Fuji", "lat": 35.3606, "lon": 138.7274, "tile_source": "gsi"},
+	"fuji": {
+		"name": "Mt. Fuji", "lat": 35.3606, "lon": 138.7274, "tile_source": "gsi",
+		# Rendered by mountain_scenery.gd, with wide_zoom tiles (same source,
+		# ~62 m/px) as the surrounding landscape. The other locations use the
+		# plain vertex-colored mesh in this file.
+		"realistic": true,
+		"wide_zoom": 11,
+		# Late-October afternoon: low enough for the ribs and gullies to cast
+		# shading, and the season of the first snow and golden larches.
+		"lighting": {"month": 10, "day": 25, "target_elevation_deg": 24.0, "light_color": Color(1.0, 0.90, 0.76)},
+	},
 	"miyajima": {
 		"name": "Miyajima (Itsukushima Shrine)",
 		# Center point roughly midway between the Otorii and Mt. Misen so a
@@ -239,6 +251,8 @@ var _player: CharacterBody3D
 var _spawn_position: Vector3 = Vector3.ZERO
 var _spawn_rotation: Vector3 = Vector3.ZERO
 var _status_timer: float = 0.0
+var _scenery: MountainScenery     # non-null while a "realistic" location is active
+var _scenery_level: String = "mid"
 
 func _process(delta: float) -> void:
 	if _status_timer > 0.0:
@@ -271,12 +285,24 @@ func location_name(location_id: String) -> String:
 		return LOCATIONS[location_id]["name"]
 	return location_id
 
+# Provider for scatter_field.gd, or null if this location has no plants.
+func scenery() -> MountainScenery:
+	return _scenery
+
+# Resolved quality for "realistic" locations (see stage_environment.gd).
+# Shader detail follows immediately; mesh density applies on the next load,
+# because a rebuild in mid-flight would freeze the game.
+func set_scenery_level(level: String) -> void:
+	_scenery_level = level
+	if _scenery:
+		_scenery.set_detail(level)
+
 func set_quality(mode: String) -> void:
 	quality_mode = mode
 	var factor: int = QUALITY_PRESETS.get(mode, DEFAULT_DOWNSAMPLE)
 	if factor != _downsample:
 		_downsample = factor
-		if _enabled and _current_location != "" and _cache.has(_current_location):
+		if _enabled and _current_location != "" and _cache.has(_current_location) and not _scenery:
 			_build_mesh(_current_location)
 
 # Kicks off (or reuses a cached) load of the given location, then calls back
@@ -287,7 +313,9 @@ func request_location(location_id: String, main: Node) -> void:
 	if _loading or not LOCATIONS.has(location_id):
 		return
 	if _cache.has(location_id):
-		_build_mesh(location_id)
+		_loading = true
+		await _build_location(location_id)
+		_loading = false
 		main._on_real_terrain_ready(location_id)
 		return
 	_loading = true
@@ -360,15 +388,13 @@ func _download_location(location_id: String, main: Node) -> void:
 					heights[idx] = 0.0 if is_water else h
 					water_mask[idx] = 1 if is_water else 0
 
-	_loading = false
-
 	if not ok:
+		_loading = false
 		status_text = "Failed to load %s terrain (network error)" % loc["name"]
 		_status_timer = 4.0
 		main._on_real_terrain_failed(location_id, status_text)
 		return
 
-	status_text = ""
 	_cache[location_id] = {
 		"heights": heights,
 		"water_mask": water_mask,
@@ -378,8 +404,95 @@ func _download_location(location_id: String, main: Node) -> void:
 		"tx0": tx0,
 		"ty0": ty0,
 	}
-	_build_mesh(location_id)
+	if loc.get("realistic", false):
+		# Losing the surroundings is not fatal: fly the main patch without.
+		_cache[location_id]["wide"] = await _download_wide_area(loc, tx0, ty0, zoom)
+	await _build_location(location_id)
+	_loading = false
+	status_text = ""
 	main._on_real_terrain_ready(location_id)
+
+# Fetches the 3x3 low-zoom tiles around the main patch, all at once. Returns
+# {heights, resolution_m, offset_px} or {} if anything is missing.
+func _download_wide_area(loc: Dictionary, tx0: int, ty0: int, zoom: int) -> Dictionary:
+	var wide_zoom: int = loc["wide_zoom"]
+	var scale_factor: int = 1 << (zoom - wide_zoom)
+	var wx0: int = (tx0 + GRID / 2) / scale_factor - GRID / 2
+	var wy0: int = (ty0 + GRID / 2) / scale_factor - GRID / 2
+	var url_template: String = TILE_SOURCES[loc["tile_source"]]["url_template"]
+	var bodies: Array = []
+	bodies.resize(GRID * GRID)
+	var pending := [GRID * GRID]  # array so the lambdas share it
+	var requests: Array[HTTPRequest] = []
+	for i in range(GRID * GRID):
+		var http := HTTPRequest.new()
+		http.process_mode = Node.PROCESS_MODE_ALWAYS
+		http.timeout = 15.0
+		add_child(http)
+		requests.append(http)
+		http.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+			if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+				bodies[i] = body
+			pending[0] -= 1)
+		if http.request(url_template % [wide_zoom, wx0 + i % GRID, wy0 + i / GRID]) != OK:
+			pending[0] -= 1
+	while pending[0] > 0:
+		await get_tree().process_frame
+	for http in requests:
+		http.queue_free()
+
+	var size := GRID * TILE_SIZE
+	var heights := PackedFloat32Array()
+	heights.resize(size * size)
+	for i in range(bodies.size()):
+		var img := Image.new()
+		if bodies[i] == null or img.load_png_from_buffer(bodies[i]) != OK:
+			push_warning("Wide-area tile %d unavailable; continuing without surroundings" % i)
+			return {}
+		for py in range(TILE_SIZE):
+			for px in range(TILE_SIZE):
+				var idx := ((i / GRID) * TILE_SIZE + py) * size + (i % GRID) * TILE_SIZE + px
+				heights[idx] = _decode_height_gsi(img.get_pixel(px, py))
+		await get_tree().process_frame  # keep the loading screen responsive
+	return {
+		"heights": heights,
+		"resolution_m": _meters_per_pixel(loc["lat"], wide_zoom),
+		"offset_px": Vector2i(tx0 * TILE_SIZE / scale_factor - wx0 * TILE_SIZE, ty0 * TILE_SIZE / scale_factor - wy0 * TILE_SIZE),
+	}
+
+func _build_location(location_id: String) -> void:
+	_clear_scenery()
+	if not LOCATIONS[location_id].get("realistic", false):
+		_build_mesh(location_id)
+		return
+	# Assigned only when finished, so the stage being left stays untouched.
+	var data: Dictionary = _cache[location_id]
+	var scenery_node := MountainScenery.new()
+	scenery_node.visible = false
+	add_child(scenery_node)
+	await scenery_node.prepare({"heights": data["heights"], "resolution_m": data["resolution_m"]}, data["wide"])
+	if _static_body:
+		_static_body.queue_free()
+		_mesh_instance = null
+		_water_mesh_instance = null
+	_disable_water()
+	_current_location = location_id
+	_static_body = StaticBody3D.new()
+	var max_h := scenery_node.build(_scenery_level, _static_body)
+	add_child(_static_body)
+	_scenery = scenery_node
+	_scenery.visible = true
+	_compute_spawn(location_id, int(data["size"]) + 1, data["resolution_m"], max_h)
+
+func _clear_scenery() -> void:
+	if _scenery:
+		_scenery.queue_free()
+		_scenery = null
+
+func _disable_water() -> void:
+	_water_active = false
+	if _water_viewport:
+		_water_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 # Converts a lat/lon into this location's local mesh XZ (meters from the
 # NW corner of the fetched tile grid) — the same coordinate space used for
@@ -476,14 +589,13 @@ func activate(player: CharacterBody3D) -> void:
 
 func deactivate() -> void:
 	_enabled = false
+	_clear_scenery()
 	if _static_body:
 		_static_body.queue_free()
 		_static_body = null
 		_mesh_instance = null
 		_water_mesh_instance = null
-	_water_active = false
-	if _water_viewport:
-		_water_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_disable_water()
 
 func get_spawn_position() -> Vector3:
 	return _spawn_position
@@ -492,8 +604,6 @@ func get_spawn_rotation() -> Vector3:
 	return _spawn_rotation
 
 func _height_color(h: float, max_h: float, location_id: String) -> Color:
-	if location_id == "fuji":
-		return _fuji_height_color(h, max_h)
 	var low := Color(0.30, 0.42, 0.20)   # forested base
 	var mid := Color(0.45, 0.38, 0.30)   # bare rock
 	var high := Color(0.92, 0.92, 0.95)  # snow/rim
@@ -501,20 +611,6 @@ func _height_color(h: float, max_h: float, location_id: String) -> Color:
 	if t < 0.6:
 		return low.lerp(mid, t / 0.6)
 	return mid.lerp(high, (t - 0.6) / 0.4)
-
-const FUJI_SNOW_THRESHOLD: float = 0.78  # fraction of summit height where snow starts
-const FUJI_SNOW_BLEND: float = 0.06      # width of the body-to-snow transition band
-
-# Mt. Fuji's classic look: a blue-grey body (the well-known "blue Fuji"
-# haze), brightening into white snow near the summit.
-func _fuji_height_color(h: float, max_h: float) -> Color:
-	var body_low := Color(0.22, 0.30, 0.40)
-	var body_high := Color(0.40, 0.48, 0.58)
-	var snow := Color(0.97, 0.97, 1.00)
-	var t: float = clamp(h / maxf(max_h, 1.0), 0.0, 1.0)
-	var body := body_low.lerp(body_high, clamp(t / FUJI_SNOW_THRESHOLD, 0.0, 1.0))
-	var snow_t: float = clamp((t - FUJI_SNOW_THRESHOLD) / FUJI_SNOW_BLEND, 0.0, 1.0)
-	return body.lerp(snow, snow_t)
 
 const SEA_COLOR: Color = Color(0.04, 0.15, 0.22)  # flat sea color for no-data (ocean) cells
 const SLOPE_SHADE_STRENGTH: float = 0.45  # how dark steep faces get vs. flat ground
