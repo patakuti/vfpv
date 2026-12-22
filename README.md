@@ -166,7 +166,7 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 - **Bank** — Camera/drone tilts during turns; deeper bank on sharp turns
 - **Crash effects** — Screen flash + camera shake + crash sound on terrain collision
 - **God mode** — Invincibility (bounce off terrain instead of crashing)
-- **Racing drone model** — X-frame drone with spinning propellers and neon LED accents; FPV view with drone frame silhouette, or follow camera
+- **Racing drone model** — Life-size 5-inch FPV quad (225 mm motor to motor): carbon plates, exposed motors, wiring and electronics, motion-blurred props and neon LED accents; visible in FPV view and from the follow camera
 - **Audio** — Looping synthwave BGM with seamless crossfade, drone propeller sound, procedural crash SFX (generated at runtime)
 - **Quality settings** — Adjusts render distance and mesh resolution (Terrain / Fuji: also vegetation, shadows and shader detail); auto mode adapts to FPS
 - **HUD** — Speed, time, quality level
@@ -189,6 +189,7 @@ scenes/
 scripts/
   main.gd              # Scene initialization, stage switching, sunset lighting
   player.gd            # Flight physics, boost, crash/respawn
+  drone_model.gd       # Life-size FPV racing quad, built in code
   vi_input.gd          # Vi-style input handling (desktop)
   android_input.gd     # Accelerometer + touch input (Android)
   altitude_slider.gd   # Floating altitude slider overlay (Android)
@@ -219,6 +220,7 @@ shaders/
   speed_lines.gdshader
   rival_trail.gdshader
   tube_wall.gdshader
+  prop_blur.gdshader
   water_reflection.gdshader
   realistic_sky.gdshader    # Terrain / Fuji sky, sun and clouds
   albedo.gdshaderinc        # Renderer-independent color output

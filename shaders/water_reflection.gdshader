@@ -19,7 +19,7 @@ uniform float fresnel_power : hint_range(0.5, 8.0) = 3.0;
 uniform float reflection_darken : hint_range(0.0, 1.0) = 0.65;
 
 // Rotor-downwash ripple: one wave source per rotor (real_terrain_manager.gd
-// updates these every frame from player.gd's get_rotor_world_positions()),
+// updates these every frame from player.gd's get_ripple_source_positions()),
 // summed into a single interference wavefront rather than 4 separate rings —
 // a clearer "how close am I" cue than particles alone since it appears at
 // the exact point on the water below the aircraft.

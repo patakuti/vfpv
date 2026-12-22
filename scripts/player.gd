@@ -64,17 +64,19 @@ var motor_power: float = 0.3
 var tube_manager: Node = null
 
 # Camera
+const FOLLOW_DISTANCE: float = 0.52
+const FOLLOW_HEIGHT: float = 0.17
 var is_fpv: bool = true
 
 # Drone model
-var _propellers: Array[MeshInstance3D] = []
-const PROP_SPIN_SPEED: float = 25.0
+const DroneModel = preload("res://scripts/drone_model.gd")
+var _drone_model: DroneModel
 var drone_pivot: Node3D  # groups all drone meshes for bank roll
 
-# Local (drone_pivot space) XZ of the 4 motor/rotor positions — shared by
-# _build_drone_model() and get_rotor_world_positions() (used by
-# real_terrain_manager.gd to place a rotor-wash ripple per rotor on water).
-const ROTOR_LOCAL_POSITIONS: Array[Vector3] = [
+# Where the rotor wash meets the water, in drone_pivot space. Deliberately
+# wider than the real motors (~0.16 m apart): at the ripple's ~1 m wavelength
+# those would merge into one plain ring instead of an interference pattern.
+const RIPPLE_SOURCE_OFFSETS: Array[Vector3] = [
 	Vector3(-0.55, 0.0, -0.55),
 	Vector3(0.55, 0.0, -0.55),
 	Vector3(-0.55, 0.0, 0.55),
@@ -117,9 +119,7 @@ func _ready() -> void:
 	_activate_camera(fpv_camera)
 
 func _physics_process(delta: float) -> void:
-	# Spin propellers always (even when crashed, for visual)
-	for prop in _propellers:
-		prop.rotate_y(PROP_SPIN_SPEED * delta)
+	_drone_model.set_spinning(not _is_crashed)
 
 	if _is_crashed:
 		motor_power = 0.0
@@ -251,189 +251,22 @@ func _build_drone_model() -> void:
 	# Attach fpv_camera to drone_pivot so camera and frame tilt together as one unit.
 	# From the FPV camera view, the frame appears fixed; the world tilts.
 	fpv_camera.reparent(drone_pivot, true)
+	_drone_model = DroneModel.new()
+	drone_pivot.add_child(_drone_model)
 
-	# === Materials ===
-	var carbon_mat := StandardMaterial3D.new()
-	carbon_mat.albedo_color = Color(0.10, 0.10, 0.13)
-	carbon_mat.metallic = 0.4
-	carbon_mat.roughness = 0.35
-
-	var dark_metal := StandardMaterial3D.new()
-	dark_metal.albedo_color = Color(0.18, 0.18, 0.22)
-	dark_metal.metallic = 0.7
-	dark_metal.roughness = 0.25
-
-	var accent_blue := StandardMaterial3D.new()
-	accent_blue.albedo_color = Color(0.0, 0.6, 1.0)
-	accent_blue.emission_enabled = true
-	accent_blue.emission = Color(0.0, 0.5, 1.0)
-	accent_blue.emission_energy_multiplier = 3.0
-
-	var accent_red := StandardMaterial3D.new()
-	accent_red.albedo_color = Color(1.0, 0.1, 0.1)
-	accent_red.emission_enabled = true
-	accent_red.emission = Color(1.0, 0.0, 0.0)
-	accent_red.emission_energy_multiplier = 2.5
-
-	var motor_mat := StandardMaterial3D.new()
-	motor_mat.albedo_color = Color(0.15, 0.15, 0.2)
-	motor_mat.metallic = 0.8
-	motor_mat.roughness = 0.2
-
-	var prop_mat := StandardMaterial3D.new()
-	prop_mat.albedo_color = Color(0.6, 0.6, 0.65, 0.35)
-	prop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-
-	var guard_mat := StandardMaterial3D.new()
-	guard_mat.albedo_color = Color(0.12, 0.12, 0.15, 0.6)
-	guard_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	guard_mat.metallic = 0.3
-
-	# === Central body (multi-layer) ===
-	# Main chassis
-	_add_box(Vector3(0.45, 0.08, 0.55), Vector3.ZERO, carbon_mat)
-	# Bottom plate
-	_add_box(Vector3(0.35, 0.02, 0.40), Vector3(0, -0.05, 0), dark_metal)
-
-	# === Top structure (mecha detail) ===
-	# Raised center spine
-	_add_box(Vector3(0.08, 0.04, 0.48), Vector3(0, 0.06, -0.02), dark_metal)
-	# Side armor plates (angled look via stacked boxes)
-	for side in [-1.0, 1.0]:
-		_add_box(Vector3(0.12, 0.025, 0.40), Vector3(side * 0.14, 0.05, -0.02), dark_metal)
-		_add_box(Vector3(0.08, 0.02, 0.35), Vector3(side * 0.16, 0.065, -0.02), carbon_mat)
-	# Heat sink fins on spine
-	for i in range(5):
-		var z_off: float = -0.18 + i * 0.08
-		_add_box(Vector3(0.06, 0.025, 0.012), Vector3(0, 0.085, z_off), motor_mat)
-	# Flight controller box (raised center module)
-	_add_box(Vector3(0.10, 0.035, 0.12), Vector3(0, 0.075, 0.06), dark_metal)
-	_add_box(Vector3(0.06, 0.01, 0.08), Vector3(0, 0.095, 0.06), motor_mat)
-	# Blue accent lines on FC box
-	_add_box(Vector3(0.10, 0.004, 0.005), Vector3(0, 0.093, 0.01), accent_blue)
-	_add_box(Vector3(0.10, 0.004, 0.005), Vector3(0, 0.093, 0.11), accent_blue)
-	# ESC stack (front of spine)
-	_add_box(Vector3(0.07, 0.03, 0.08), Vector3(0, 0.07, -0.18), dark_metal)
-	_add_box(Vector3(0.04, 0.008, 0.06), Vector3(0, 0.088, -0.18), accent_blue)
-
-	# === Front nose ===
-	_add_box(Vector3(0.30, 0.06, 0.08), Vector3(0, 0.01, -0.30), carbon_mat)
-	# Front camera gimbal mount
-	_add_box(Vector3(0.10, 0.10, 0.10), Vector3(0, -0.02, -0.35), dark_metal)
-	_add_box(Vector3(0.06, 0.06, 0.06), Vector3(0, -0.02, -0.40), motor_mat)
-
-	# === Side LED strips ===
-	for side in [-1.0, 1.0]:
-		_add_box(Vector3(0.02, 0.035, 0.40), Vector3(side * 0.235, 0.01, 0), accent_blue)
-
-	# === Rear LED bar ===
-	_add_box(Vector3(0.20, 0.03, 0.025), Vector3(0, 0.02, 0.29), accent_red)
-
-	# === X-frame arms (two crossing bars, thick) ===
-	for angle in [45.0, -45.0]:
-		var bar := MeshInstance3D.new()
-		var bar_mesh := BoxMesh.new()
-		bar_mesh.size = Vector3(0.07, 0.04, 1.25)
-		bar.mesh = bar_mesh
-		bar.material_override = carbon_mat
-		bar.rotation.y = deg_to_rad(angle)
-		drone_pivot.add_child(bar)
-		# Reinforcement rib on top
-		var rib := MeshInstance3D.new()
-		var rib_mesh := BoxMesh.new()
-		rib_mesh.size = Vector3(0.03, 0.015, 1.20)
-		rib.mesh = rib_mesh
-		rib.material_override = dark_metal
-		rib.position.y = 0.028
-		rib.rotation.y = deg_to_rad(angle)
-		drone_pivot.add_child(rib)
-
-	# === Motor assemblies at 4 corners ===
-	var is_front := [true, true, false, false]
-
-	for i in range(4):
-		var pos: Vector3 = ROTOR_LOCAL_POSITIONS[i]
-
-		# Motor base plate
-		_add_cylinder(0.09, 0.10, 0.03, pos + Vector3(0, 0.02, 0), dark_metal)
-		# Motor body
-		_add_cylinder(0.065, 0.065, 0.08, pos + Vector3(0, 0.06, 0), motor_mat)
-		# Motor cap
-		_add_cylinder(0.04, 0.03, 0.02, pos + Vector3(0, 0.10, 0), dark_metal)
-		# Motor LED ring
-		var led_mat: StandardMaterial3D = accent_blue if is_front[i] else accent_red
-		_add_cylinder(0.075, 0.075, 0.008, pos + Vector3(0, 0.035, 0), led_mat)
-
-		# Propeller disc (spinning)
-		var prop := MeshInstance3D.new()
-		var prop_mesh := CylinderMesh.new()
-		prop_mesh.top_radius = 0.22
-		prop_mesh.bottom_radius = 0.22
-		prop_mesh.height = 0.006
-		prop.mesh = prop_mesh
-		prop.material_override = prop_mat
-		prop.position = pos + Vector3(0, 0.115, 0)
-		drone_pivot.add_child(prop)
-		_propellers.append(prop)
-
-		# Prop guard (partial ring, 4 posts)
-		var guard_r: float = 0.26
-		var guard_h: float = 0.06
-		for j in range(4):
-			var a: float = j * PI * 0.5
-			var gx: float = cos(a) * guard_r
-			var gz: float = sin(a) * guard_r
-			_add_box(Vector3(0.015, guard_h, 0.015),
-				pos + Vector3(gx, 0.06, gz), guard_mat)
-		# Guard ring (top connector)
-		_add_cylinder(0.265, 0.265, 0.008, pos + Vector3(0, 0.09, 0), guard_mat)
-		_add_cylinder(0.24, 0.24, 0.010, pos + Vector3(0, 0.09, 0), carbon_mat)  # inner cutout illusion
-
-	# === Rear antenna mast ===
-	_add_box(Vector3(0.015, 0.15, 0.015), Vector3(0.08, 0.10, 0.22), dark_metal)
-	_add_box(Vector3(0.015, 0.15, 0.015), Vector3(-0.08, 0.10, 0.22), dark_metal)
-	_add_box(Vector3(0.005, 0.02, 0.005), Vector3(0.08, 0.18, 0.22), accent_red)
-	_add_box(Vector3(0.005, 0.02, 0.005), Vector3(-0.08, 0.18, 0.22), accent_red)
-
-	# === Rear receiver box ===
-	_add_box(Vector3(0.12, 0.06, 0.08), Vector3(0, 0.04, 0.20), dark_metal)
-
-# World-space position of each of the 4 rotors, in ROTOR_LOCAL_POSITIONS
-# order. Goes through drone_pivot (not this node) since bank/pitch tilt is
-# applied there, on top of this node's yaw — real_terrain_manager.gd uses
-# this to place a rotor-wash ripple per rotor on the water surface.
-func get_rotor_world_positions() -> Array[Vector3]:
+# World-space ripple sources for the water surface (real_terrain_manager.gd).
+# Goes through drone_pivot (not this node) since bank/pitch tilt is applied
+# there, on top of this node's yaw.
+func get_ripple_source_positions() -> Array[Vector3]:
 	var out: Array[Vector3] = []
-	for local_pos in ROTOR_LOCAL_POSITIONS:
+	for local_pos in RIPPLE_SOURCE_OFFSETS:
 		out.append(drone_pivot.to_global(local_pos))
 	return out
 
-func _add_box(size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	drone_pivot.add_child(mi)
-	return mi
-
-func _add_cylinder(top_r: float, bot_r: float, h: float, pos: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = top_r
-	mesh.bottom_radius = bot_r
-	mesh.height = h
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	drone_pivot.add_child(mi)
-	return mi
-
 func _update_follow_camera() -> void:
 	if follow_camera:
-		var behind = global_transform.basis.z * 1.5
-		var up = Vector3.UP * 0.5
+		var behind = global_transform.basis.z * FOLLOW_DISTANCE
+		var up = Vector3.UP * FOLLOW_HEIGHT
 		follow_camera.global_position = global_position + behind + up
 		follow_camera.look_at(global_position, Vector3.UP)
 

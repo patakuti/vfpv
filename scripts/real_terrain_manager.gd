@@ -1170,19 +1170,15 @@ const RIPPLE_ALTITUDE_THRESHOLD: float = 30.0
 # Rotor-downwash ripple, one wave source per rotor: strongest at water level,
 # fading out by RIPPLE_ALTITUDE_THRESHOLD. The water surface is always at
 # world Y=0 (see is_water_at_world_xz), so altitude is just the player's Y.
-# The real rotor spacing (~1.1m across) is used as-is: an earlier version of
-# the ripple wavelength (3.5m) made the real spacing produce an interference
-# pattern indistinguishable from a single source, needing the rotor offsets
-# exaggerated up to 6x to read as 4 sources. Shortening the wavelength to
-# ~1.0m (see water_reflection.gdshader) fixed that at the source, so the
-# real spacing alone now produces a visibly distinct pattern.
+# The sources are spaced wider than the real motors, see
+# RIPPLE_SOURCE_OFFSETS in player.gd.
 func _update_water_ripple() -> void:
 	var pos := _player.global_position
 	var intensity := 0.0
 	if is_water_at_world_xz(pos):
 		intensity = clamp(1.0 - pos.y / RIPPLE_ALTITUDE_THRESHOLD, 0.0, 1.0)
 	var rotor_positions_xz := PackedVector2Array()
-	for rotor_pos in _player.get_rotor_world_positions():
+	for rotor_pos in _player.get_ripple_source_positions():
 		rotor_positions_xz.append(Vector2(rotor_pos.x, rotor_pos.z))
 	_water_material.set_shader_parameter("rotor_pos_xz", rotor_positions_xz)
 	_water_material.set_shader_parameter("ripple_intensity", intensity)
