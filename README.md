@@ -230,6 +230,7 @@ shaders/
   terrain_ground.gdshader
   mountain_ground.gdshader
   foliage.gdshader
+  rock.gdshader
   lake_water.gdshader
   cloud_sea.gdshader
 ```

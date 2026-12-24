@@ -20,21 +20,26 @@ extends Node3D
 # Every tree position is derived from its 64 m block's own seed, so the full
 # mesh ("near" cell) and the impostor ("far" cell) of one tree coincide and
 # foliage.gdshader can swap them by distance. Plants have no collision.
+#
+# Low plants (no impostor) and boulders live in the "low" cells instead, which
+# reach further than "near" and grow in gradually at their outer edge.
 
 const WaterEffects = preload("res://scripts/water_effects.gd")
 const Lib = preload("res://scripts/scatter_library.gd")
 
 const BLOCK: float = 64.0
-const LAYER_CELL: Dictionary = {"near": 64.0, "far": 128.0, "grass": 32.0}
+const LAYER_CELL: Dictionary = {"near": 64.0, "low": 64.0, "far": 128.0, "grass": 32.0}
 
-# near/far/grass = visible radius (m); trees = candidate grid per block side;
+# near/low/far/grass = visible radius (m); trees = candidate grid per block side;
 # tufts = grass candidates per 32 m cell
 const PRESETS: Dictionary = {
-	"low": {"near": 45.0, "far": 350.0, "grass": 0.0, "trees": 7, "tufts": 0},
-	"mid": {"near": 60.0, "far": 600.0, "grass": 50.0, "trees": 9, "tufts": 600},
-	"high": {"near": 75.0, "far": 900.0, "grass": 75.0, "trees": 10, "tufts": 900},
+	"low": {"near": 45.0, "low": 120.0, "far": 350.0, "grass": 0.0, "trees": 7, "tufts": 0},
+	"mid": {"near": 60.0, "low": 180.0, "far": 600.0, "grass": 50.0, "trees": 9, "tufts": 600},
+	"high": {"near": 75.0, "low": 250.0, "far": 900.0, "grass": 75.0, "trees": 10, "tufts": 900},
 }
 const MAX_FINISH_PER_FRAME: int = 4
+const GROW_SHARE: float = 0.45    # part of the visible radius spent growing in
+const BOULDER_SIZE: float = 0.9   # rocks from this scale up belong to "low"
 
 var _provider: Object
 var _player: Node3D
@@ -45,7 +50,6 @@ var _tasks: Dictionary = {}     # [layer, ix, iz] -> {id, generation}
 var _results: Dictionary = {}
 var _mutex := Mutex.new()
 var _threaded: bool = OS.has_feature("threads")
-var _compatibility: bool = RenderingServer.get_rendering_device() == null
 var _last_scan := Vector3(INF, INF, INF)
 var _queue: Array = []
 
@@ -54,7 +58,9 @@ var _mat_far: ShaderMaterial
 var _mat_mirror: ShaderMaterial  # impostors at every distance, for reflections
 var _mirrored: bool = false
 var _mat_grass: ShaderMaterial
-var _mat_rock: StandardMaterial3D
+var _mat_low: ShaderMaterial
+var _mat_rock: ShaderMaterial
+var _mat_boulder: ShaderMaterial
 
 # mirrored: also provide simplified trees for a water reflection.
 func start(provider: Object, player: Node3D, quality: String, mirrored: bool = false) -> void:
@@ -65,7 +71,9 @@ func start(provider: Object, player: Node3D, quality: String, mirrored: bool = f
 		_mat_mirror = Lib.foliage_material()
 		_mat_grass = Lib.foliage_material()
 		_mat_grass.set_shader_parameter("wind_strength", 0.35)
+		_mat_low = Lib.foliage_material()
 		_mat_rock = Lib.rock_material()
+		_mat_boulder = Lib.rock_material()
 		for kind in Lib.ALL_KINDS:
 			Lib.mesh(kind)  # build on the main thread, not mid-flight
 	_provider = provider
@@ -90,6 +98,9 @@ func _apply_preset(quality: String) -> void:
 	_mat_mirror.set_shader_parameter("fade_width", _preset["far"] * 0.2)
 	_mat_grass.set_shader_parameter("fade_far", _preset["grass"])
 	_mat_grass.set_shader_parameter("fade_width", _preset["grass"] * 0.45)
+	for entry in [[_mat_low, "low"], [_mat_boulder, "low"], [_mat_rock, "near"]]:
+		entry[0].set_shader_parameter("fade_far", _preset[entry[1]])
+		entry[0].set_shader_parameter("fade_width", _preset[entry[1]] * GROW_SHARE)
 	_last_scan = Vector3(INF, INF, INF)
 
 func stop() -> void:
@@ -117,7 +128,7 @@ func _process(_delta: float) -> void:
 	if not _provider or not _player:
 		return
 	var pos := _player.global_position
-	for m in [_mat_near, _mat_far, _mat_mirror, _mat_grass]:
+	for m in [_mat_near, _mat_low, _mat_far, _mat_mirror, _mat_grass, _mat_rock, _mat_boulder]:
 		m.set_shader_parameter("viewer_pos", pos)
 	if Vector2(pos.x - _last_scan.x, pos.z - _last_scan.z).length() > 12.0:
 		_last_scan = pos
@@ -203,9 +214,10 @@ func _instantiate(key: Array, result: Dictionary) -> void:
 		mi.multimesh = mm
 		match key[0]:
 			"near": mi.material_override = _mat_rock if kind == "rock" else _mat_near
+			"low": mi.material_override = _mat_boulder if kind == "rock" else _mat_low
 			"far": mi.material_override = _mat_far
 			"grass": mi.material_override = _mat_grass
-		if key[0] != "near":
+		if key[0] not in ["near", "low"]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = WaterEffects.LAYER_DIRECT_ONLY
 		root.add_child(mi)
@@ -224,12 +236,12 @@ func _instantiate(key: Array, result: Dictionary) -> void:
 func _build_cell(key: Array, provider: Object, preset: Dictionary) -> void:
 	var out: Dictionary = {}
 	match key[0]:
-		"near":
-			_plant_block(provider, preset, key[1], key[2], Vector2.ZERO, false, out)
+		"near", "low":
+			_plant_block(provider, preset, key[1], key[2], Vector2.ZERO, key[0], out)
 		"far":
 			for bz in range(2):
 				for bx in range(2):
-					_plant_block(provider, preset, key[1] * 2 + bx, key[2] * 2 + bz, Vector2(bx, bz) * BLOCK, true, out)
+					_plant_block(provider, preset, key[1] * 2 + bx, key[2] * 2 + bz, Vector2(bx, bz) * BLOCK, "far", out)
 		"grass":
 			_plant_grass(provider, preset, key[1], key[2], out)
 	_mutex.lock()
@@ -243,14 +255,14 @@ static func _push(out: Dictionary, kind: String, b: Basis, o: Vector3, c: Color)
 	out[kind].append_array(PackedFloat32Array([
 		b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, c.r, c.g, c.b, 1.0]))
 
-func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset: Vector2, far: bool, out: Dictionary) -> void:
+func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset: Vector2, layer: String, out: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(bx, bz))
 	var n := roundi(preset["trees"] * float(provider.PLANT_DENSITY))
 	var pitch := BLOCK / n
 	for j in range(n):
 		for i in range(n):
-			# Draw all random numbers up front so both layers stay in step.
+			# Draw all random numbers up front so all layers stay in step.
 			var lx := (i + rng.randf()) * pitch
 			var lz := (j + rng.randf()) * pitch
 			var r_tree := rng.randf()
@@ -263,7 +275,8 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 			var wz := bz * BLOCK + lz
 			var d: Vector4 = provider.scatter_density(wx, wz)
 			var is_tree := r_tree < d.x
-			var is_rock := not is_tree and not far and r_rock < d.z
+			var rock_size := lerpf(0.3, 1.9, r_size * r_size * r_size)
+			var is_rock := not is_tree and r_rock < d.z and layer == ("low" if rock_size >= BOULDER_SIZE else "near")
 			if not is_tree and not is_rock:
 				continue
 			var g: Vector4 = provider.scatter_ground(wx, wz)
@@ -271,22 +284,18 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 				continue
 			var o := Vector3(offset.x + lx, g.w, offset.y + lz)
 			if is_rock:
-				var s := lerpf(0.3, 1.9, r_size * r_size * r_size)
 				var up := Vector3(g.x, g.y, g.z)
 				var rb := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, r_yaw)
 				var tone := lerpf(0.75, 1.3, r_tone)
 				var rock: Color = provider.scatter_rock_color(wx, wz)
-				rock *= tone
-				if _compatibility:
-					rock = rock.linear_to_srgb()  # see shaders/albedo.gdshaderinc
-				_push(out, "rock", rb.scaled_local(Vector3(s, s, s)), o, rock)
+				_push(out, "rock", rb.scaled_local(Vector3.ONE * rock_size), o, rock * tone)
 				continue
 			var plant: Array = provider.scatter_plant(wx, wz, g.w, d.x, Vector3(r_kind, r_size, r_tone))
 			var kind: String = plant[0]
-			if far:
+			if Lib.has_far_version(kind) == (layer == "low"):
+				continue
+			if layer == "far":
 				kind += "_far"
-				if kind not in Lib.ALL_KINDS:
-					continue  # too small to matter at a distance
 			o.y -= 0.02 * plant[1]
 			# Wind-shaped plants all point the same way.
 			var yaw := (r_yaw - PI) * 0.12 + Lib.LEE_YAW if plant[0] == "krummholz" else r_yaw

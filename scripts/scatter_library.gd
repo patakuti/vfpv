@@ -242,15 +242,13 @@ static func foliage_material() -> ShaderMaterial:
 	m.set_shader_parameter("atlas_tex", Tex.foliage_atlas())
 	return m
 
-static func rock_material() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = Tex.noise()
-	m.normal_enabled = true
-	m.normal_texture = Tex.normal_map()
-	m.normal_scale = 1.2
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.35, 0.35, 0.35)
-	m.roughness = 0.95
-	m.metallic_specular = 0.2
+static func rock_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/rock.gdshader")
+	m.set_shader_parameter("noise_tex", Tex.noise())
+	m.set_shader_parameter("normal_tex", Tex.normal_map())
 	return m
+
+# Plants without a distant version are small and cheap enough to draw as is.
+static func has_far_version(kind: String) -> bool:
+	return kind + "_far" in ALL_KINDS
