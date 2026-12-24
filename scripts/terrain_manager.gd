@@ -57,14 +57,6 @@ var _water_effects: WaterEffects
 func _ready() -> void:
 	# Keep filling in the landscape behind the pause screen.
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_biome = _make_noise(0.0007, 2)
-	_hills = _make_noise(0.0034, 4)
-	_ridges = _make_noise(0.0012, 5, FastNoiseLite.FRACTAL_RIDGED)
-	_ridges.fractal_gain = 0.42
-	_rough = _make_noise(0.017, 4)
-	_mesa = _make_noise(0.0042, 3)
-	_river = _make_noise(0.00095, 2)
-	_forest = _make_noise(0.0052, 3)
 	_indices = _build_indices()
 
 	_material = ShaderMaterial.new()
@@ -80,6 +72,18 @@ func _ready() -> void:
 	_water_effects = WaterEffects.new()
 	_water_effects.setup(_water_material, is_water_at_world_xz)
 	add_child(_water_effects)
+	_create_noises()
+
+# canyon_manager.gd extends this together with the landscape functions below.
+func _create_noises() -> void:
+	_biome = _make_noise(0.0007, 2)
+	_hills = _make_noise(0.0034, 4)
+	_ridges = _make_noise(0.0012, 5, FastNoiseLite.FRACTAL_RIDGED)
+	_ridges.fractal_gain = 0.42
+	_rough = _make_noise(0.017, 4)
+	_mesa = _make_noise(0.0042, 3)
+	_river = _make_noise(0.00095, 2)
+	_forest = _make_noise(0.0052, 3)
 
 func _make_noise(freq: float, octaves: int, fractal: int = FastNoiseLite.FRACTAL_FBM) -> FastNoiseLite:
 	var n := FastNoiseLite.new()

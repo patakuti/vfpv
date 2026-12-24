@@ -15,7 +15,8 @@ extends Node3D
 #       rnd holds three 0-1 random numbers fixed for this plant.
 #   scatter_rock_color(x, z) -> Color
 #
-# plus PLANT_DENSITY, a multiplier on the candidate grid per block side.
+# plus PLANT_DENSITY, a multiplier on the candidate grid per block side, and
+# optionally ROCK_SCALE, a multiplier on rock sizes.
 #
 # Every tree position is derived from its 64 m block's own seed, so the full
 # mesh ("near" cell) and the impostor ("far" cell) of one tree coincide and
@@ -260,6 +261,7 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 	rng.seed = hash(Vector2i(bx, bz))
 	var n := roundi(preset["trees"] * float(provider.PLANT_DENSITY))
 	var pitch := BLOCK / n
+	var rock_scale: float = provider.ROCK_SCALE if "ROCK_SCALE" in provider else 1.0
 	for j in range(n):
 		for i in range(n):
 			# Draw all random numbers up front so all layers stay in step.
@@ -275,12 +277,12 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 			var wz := bz * BLOCK + lz
 			var d: Vector4 = provider.scatter_density(wx, wz)
 			var is_tree := r_tree < d.x
-			var rock_size := lerpf(0.3, 1.9, r_size * r_size * r_size)
+			var rock_size := lerpf(0.3, 1.9, r_size * r_size * r_size) * rock_scale
 			var is_rock := not is_tree and r_rock < d.z and layer == ("low" if rock_size >= BOULDER_SIZE else "near")
 			if not is_tree and not is_rock:
 				continue
 			var g: Vector4 = provider.scatter_ground(wx, wz)
-			if is_nan(g.w) or (is_tree and g.y < 0.70):
+			if is_nan(g.w) or g.y < (0.70 if is_tree else 0.55):
 				continue
 			var o := Vector3(offset.x + lx, g.w, offset.y + lz)
 			if is_rock:
