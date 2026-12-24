@@ -12,7 +12,9 @@ const SPRAY_COLOR: Color = Color(0.85, 0.92, 0.95, 0.85)
 const SPRAY_DIRECTION: Vector3 = Vector3(0, 0.4, 0.3)
 const SPRAY_SPREAD: float = 60.0
 
-var real_terrain: Node  # RealTerrainManager, set by main.gd; null off real-terrain stages
+# Stage managers that can answer is_water_at_world_xz() (set by main.gd);
+# inactive ones answer false.
+var water_providers: Array[Node] = []
 
 func _process(_delta: float) -> void:
 	var player := get_parent() as CharacterBody3D
@@ -54,7 +56,7 @@ func _process(_delta: float) -> void:
 			mat.initial_velocity_min = 10.0 + speed_ratio * 20.0
 			mat.initial_velocity_max = 20.0 + speed_ratio * 30.0
 
-			var over_water: bool = real_terrain != null and real_terrain.is_water_at_world_xz(result.position)
+			var over_water: bool = water_providers.any(func(w: Node) -> bool: return w.is_water_at_world_xz(result.position))
 			mat.color = SPRAY_COLOR if over_water else DUST_COLOR
 			mat.direction = SPRAY_DIRECTION if over_water else DUST_DIRECTION
 			mat.spread = SPRAY_SPREAD if over_water else DUST_SPREAD

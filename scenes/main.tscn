@@ -19,7 +19,7 @@
 [ext_resource type="Script" path="res://scripts/sfx.gd" id="13_sfx"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_player"]
-size = Vector3(1, 0.5, 2)
+size = Vector3(0.3, 0.1, 0.3)
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial_1"]
 sky_top_color = Color(0.3, 0.55, 1.0, 1)
@@ -88,10 +88,10 @@ script = ExtResource("1_player")
 shape = SubResource("BoxShape3D_player")
 
 [node name="FPVCamera" type="Camera3D" parent="Player"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0.2)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.068, 0.04)
 current = true
 fov = 80.0
-near = 0.02
+near = 0.01
 
 [node name="FollowCamera" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 20)
