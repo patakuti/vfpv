@@ -149,18 +149,18 @@ The Android controls (tilt & touch) are described in [ANDROID.md](ANDROID.md).
 Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 
 - **Terrain** — Endless procedural landscape with 3 biomes (canyon, mountain, plains), rivers and lakes, forests, grass and distant mountain ranges, streamed around the player with level of detail
-- **City** — Dense urban grid with buildings 15–100m tall, tight 8–15m street gaps
-- **Canyon** — Sharp ridged rock walls rising up to ~170m, red-brown to sandy palette, 30–60m valley gaps
+- **City** — Endless downtown: glass and stone towers up to ~175m, brick mid-rises with narrow alleys, buildings with gates to fly through, skybridges, streets with moving traffic, trees and parks
+- **Canyon** — Maze of stepped sandstone gorges up to ~170m deep with layered rock, rubble, a river and desert plants
 - **Tube** — Infinite enclosed circular tunnel (diameter 40m) with coaster-style curves; colored ring markers and white spine line make curvature readable; up to 5 rival aircraft fly ahead slightly slower than the player
 - **Real-world stages** (`fuji` / `miyajima` / `goldengate` / `towerbridge`) — Download real elevation data at runtime (network required) and build the terrain to fly around. Data: GSI for Japan, AWS Terrain Tiles overseas.
-  - Landmarks: a to-scale Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge, built from primitives at real-world coordinates/dimensions
+  - Landmarks: the Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge at their real coordinates and published dimensions; unpublished details are estimated. The shrine halls and pagoda are simplified and placed approximately
+  - Miyajima / Golden Gate / Tower Bridge: smooth shorelines, a sea with waves and surf, regional vegetation and real surrounding landscape. The towns are invented, not copies of the real buildings
   - Mt. Fuji: shading from the full-resolution elevation data, snow cap, volcanic scoria and vegetation zones (fir, golden larch, wind-shaped dwarf larch, pioneer herbs) by real elevation, a sea of clouds, and ~48 km of real surrounding landscape
-  - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-October afternoon; Miyajima: winter-solstice sunset; others: equinox, just before sunset)
-  - Terrain shading based on slope and local relief, so gentle mountains read clearly
+  - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-October afternoon; others: late afternoon, Miyajima at the winter solstice and the bridges at the equinox)
 
 ### Common (all platforms)
 
-- **Water** (Terrain and real-world stages) — Real-time planar reflection of the drone and scenery, white spray and rotor ripples when flying low over water
+- **Water** (Terrain, Canyon and real-world stages) — Real-time planar reflection of the drone and scenery, white spray and rotor ripples when flying low over water
 - **Speed-linked effects** — FOV widens with speed (80°–110°), radial motion blur, chromatic aberration at high speed
 - **Low altitude particles** — Parabolic debris (dust, or spray over water) when flying low and fast
 - **Bank** — Camera/drone tilts during turns; deeper bank on sharp turns
@@ -168,7 +168,7 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 - **God mode** — Invincibility (bounce off terrain instead of crashing)
 - **Racing drone model** — Life-size 5-inch FPV quad (225 mm motor to motor): carbon plates, exposed motors, wiring and electronics, motion-blurred props and neon LED accents; visible in FPV view and from the follow camera
 - **Audio** — Looping synthwave BGM with seamless crossfade, drone propeller sound, procedural crash SFX (generated at runtime)
-- **Quality settings** — Adjusts render distance and mesh resolution (Terrain / Fuji: also vegetation, shadows and shader detail); auto mode adapts to FPS
+- **Quality settings** — Adjusts render distance and mesh resolution (also vegetation, shadows, reflections and shader detail, except in Tube); auto mode adapts to FPS
 - **HUD** — Speed, time, quality level
 
 ### PC / Web only
@@ -194,15 +194,22 @@ scripts/
   android_input.gd     # Accelerometer + touch input (Android)
   altitude_slider.gd   # Floating altitude slider overlay (Android)
   settings_manager.gd  # Persistent settings via ConfigFile (Android)
-  stage_environment.gd # Per-stage sky, fog, sunlight and auto quality (Terrain / Fuji)
+  stage_environment.gd # Per-stage sky, fog, sunlight and auto quality
   terrain_manager.gd   # Terrain stage: procedural landscape, quadtree level of detail
   mountain_scenery.gd  # Mt. Fuji rendering: ground, surroundings, sea of clouds
   water_effects.gd     # Planar reflection and rotor ripples for water surfaces
   scatter_field.gd     # Streams trees, rocks and grass around the player
   scatter_library.gd   # Procedural tree, rock and grass meshes
   procedural_textures.gd  # Runtime-generated noise and foliage textures
-  city_manager.gd      # Urban city stage chunk management
-  canyon_manager.gd    # Canyon stage chunk management
+  coast_scenery.gd     # Miyajima / Golden Gate / Tower Bridge: ground, sea, land cover
+  town_field.gd        # Streams towns around the player
+  building_library.gd  # Unit meshes and material shared by all buildings
+  city_manager.gd      # City stage: ground, stage control, street trees
+  city_blocks.gd       # City stage: buildings, street furniture, traffic lanes
+  traffic.gd           # Cars animated on the GPU
+  canyon_manager.gd    # Canyon stage: landscape on top of terrain_manager.gd
+  structure_builder.gd # Merged meshes and weathered materials for landmarks
+  torii_model.gd, shrine_model.gd, golden_gate_model.gd, tower_bridge_model.gd
   tube_manager.gd      # Tube stage: procedural tunnel + rival aircraft
   real_terrain_manager.gd  # Real-world stages: elevation download, terrain, landmarks, water
   solar_position.gd    # Sun position calculation (NOAA formulas)
@@ -223,7 +230,7 @@ shaders/
   tube_wall.gdshader
   prop_blur.gdshader
   water_reflection.gdshader
-  realistic_sky.gdshader    # Terrain / Fuji sky, sun and clouds
+  realistic_sky.gdshader    # Sky, sun and clouds
   albedo.gdshaderinc        # Renderer-independent color output
   rotor_ripple.gdshaderinc  # Shared rotor-wash ripple
   ground_common.gdshaderinc # Shared ground texturing helpers
@@ -231,7 +238,12 @@ shaders/
   mountain_ground.gdshader
   foliage.gdshader
   rock.gdshader
-  lake_water.gdshader
+  lake_water.gdshader       # Lakes, rivers and the sea
+  coast_ground.gdshader     # GPU-displaced ground of the coastal stages
+  city_ground.gdshader      # Streets and sidewalks
+  building.gdshader         # Facades, windows and roofs
+  structure.gdshader        # Landmark materials
+  car.gdshader
   cloud_sea.gdshader
 ```
 

@@ -19,6 +19,7 @@ func _ready() -> void:
 	_scatter = ScatterField.new()
 	_scatter.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_scatter)
+	$RealTerrainManager.scenery_leaving.connect(_scatter.stop)
 
 	var player = $Player
 	var vi_input = $Player/ViInput

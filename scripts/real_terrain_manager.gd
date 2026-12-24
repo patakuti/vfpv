@@ -48,6 +48,7 @@ const WaterEffects = preload("res://scripts/water_effects.gd")
 const MountainScenery = preload("res://scripts/mountain_scenery.gd")
 const CoastScenery = preload("res://scripts/coast_scenery.gd")
 const ToriiModel = preload("res://scripts/torii_model.gd")
+const ShrineModel = preload("res://scripts/shrine_model.gd")
 const GoldenGateModel = preload("res://scripts/golden_gate_model.gd")
 const TowerBridgeModel = preload("res://scripts/tower_bridge_model.gd")
 
@@ -78,6 +79,9 @@ const LOCATIONS: Dictionary = {
 			# tidal water), which is exactly why it needs to be added
 			# separately from the terrain mesh.
 			{"lat": 34.2972999, "lon": 132.3181356, "type": "torii"},
+			# Approximate positions (not surveyed), see shrine_model.gd.
+			{"lat": 34.2960, "lon": 132.3198, "type": "shrine", "faces": [34.2972999, 132.3181356]},
+			{"lat": 34.2965, "lon": 132.3212, "type": "pagoda"},
 		],
 		# Winter solstice golden hour, tuned (see main.gd _apply_sunset_lighting
 		# and 03_plan.md Phase 15-17) so the sun clears Mt. Misen (~535m) from
@@ -238,6 +242,10 @@ const QUALITY_PRESETS: Dictionary = {
 }
 const DEFAULT_DOWNSAMPLE: int = 5
 const ELEVATION_UNIT: float = 0.01  # meters per DEM PNG encoding step
+
+# Emitted right before the scenery node goes away: whoever reads it from worker
+# threads (scatter_field.gd) must stop first.
+signal scenery_leaving
 
 var quality_mode: String = "auto"
 var status_text: String = ""
@@ -476,9 +484,9 @@ func _download_wide_area(loc: Dictionary, tx0: int, ty0: int, zoom: int) -> Dict
 	}
 
 func _build_location(location_id: String) -> void:
-	_clear_scenery()
 	var loc: Dictionary = LOCATIONS[location_id]
 	if not loc.has("scenery"):
+		_clear_scenery()
 		_build_mesh(location_id)
 		return
 	# Assigned only when finished, so the stage being left stays untouched.
@@ -488,6 +496,9 @@ func _build_location(location_id: String) -> void:
 		scenery_node = CoastScenery.new()
 		scenery_node.configure(loc["theme"], func(lat: float, lon: float) -> Vector2: return _latlon_to_local_xz(location_id, lat, lon))
 		for lm in loc.get("landmarks", []):
+			if lm["type"] in ["shrine", "pagoda"]:
+				var at := _latlon_to_local_xz(location_id, lm["lat"], lm["lon"])
+				scenery_node.add_clearing(at, at + Vector2(0.1, 0.0), 62.0 if lm["type"] == "shrine" else 13.0)
 			if lm["type"] == "tower_bridge":
 				# Keep the approach roads and the spawn corridor free of houses.
 				var geo := _tower_bridge_geometry(location_id, lm)
@@ -500,6 +511,7 @@ func _build_location(location_id: String) -> void:
 	scenery_node.visible = false
 	add_child(scenery_node)
 	await scenery_node.prepare(data, data["wide"])
+	_clear_scenery()
 	if _static_body:
 		_static_body.queue_free()
 		_mesh_instance = null
@@ -516,6 +528,7 @@ func _build_location(location_id: String) -> void:
 
 func _clear_scenery() -> void:
 	if _scenery:
+		scenery_leaving.emit()
 		_scenery.queue_free()
 		_scenery = null
 
@@ -1212,6 +1225,20 @@ func _build_landmarks(location_id: String) -> void:
 				torii.position = Vector3(xz.x, base_h, xz.y)
 				ToriiModel.build(torii)
 				_static_body.add_child(torii)
+			"shrine":
+				var at := _latlon_to_local_xz(location_id, lm["lat"], lm["lon"])
+				var toward := (_latlon_to_local_xz(location_id, lm["faces"][0], lm["faces"][1]) - at).normalized()
+				var shrine := StaticBody3D.new()
+				shrine.position = Vector3(at.x, 0.0, at.y)
+				shrine.rotation.y = atan2(toward.x, toward.y)
+				ShrineModel.build(shrine, shrine.rotation.y)
+				_static_body.add_child(shrine)
+			"pagoda":
+				var at := _latlon_to_local_xz(location_id, lm["lat"], lm["lon"])
+				var pagoda := StaticBody3D.new()
+				pagoda.position = Vector3(at.x, _height_at_local_xz(location_id, at), at.y)
+				ShrineModel.build_pagoda(pagoda, 0.0)
+				_static_body.add_child(pagoda)
 			"golden_gate_bridge":
 				_add_bridge(GoldenGateModel, _golden_gate_geometry(location_id, lm))
 			"sydney_harbour_bridge":
