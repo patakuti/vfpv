@@ -136,8 +136,13 @@ func _on_real_terrain_ready(location_id: String) -> void:
 
 	var scenery = real.scenery()
 	if scenery:
-		scenery.set_sun(_env.sun_direction())
-		_scatter.start(scenery, player, _env.level())
+		var coastal: bool = loc["scenery"] == "coast"
+		if coastal:
+			var sky: Dictionary = _env.sky_colors()
+			scenery.set_sun(_env.sun_direction(), $DirectionalLight3D.light_color, sky["top"], sky["horizon"])
+		else:
+			scenery.set_sun(_env.sun_direction())
+		_scatter.start(scenery, player, _env.level(), coastal)
 
 	player.altitude_control_scale = loc.get("altitude_control_scale", 1.0)
 	player.set_spawn(real.get_spawn_position(), real.get_spawn_rotation())

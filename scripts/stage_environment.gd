@@ -19,6 +19,26 @@ const PROFILES: Dictionary = {
 		"fog_density": 0.000055, "far": 40000.0,
 		"sun_color": Color(1.0, 0.90, 0.76), "sun_energy": 1.4, "ambient": 0.8,
 	},
+	# Coastal stages: the sun's direction and color come from
+	# RealTerrainManager.LOCATIONS[...]["lighting"].
+	"miyajima": {
+		"top": Color(0.10, 0.25, 0.56), "horizon": Color(0.74, 0.77, 0.80),
+		"bounce": Color(0.18, 0.21, 0.20), "coverage": 0.42,
+		"fog_density": 0.00007, "far": 30000.0,
+		"sun_color": Color(1.0, 0.82, 0.62), "sun_energy": 1.55, "ambient": 0.85,
+	},
+	"goldengate": {
+		"top": Color(0.09, 0.24, 0.58), "horizon": Color(0.74, 0.78, 0.83),
+		"bounce": Color(0.18, 0.21, 0.20), "coverage": 0.36,
+		"fog_density": 0.00009, "far": 30000.0,
+		"sun_color": Color(1.0, 0.84, 0.66), "sun_energy": 1.55, "ambient": 0.85,
+	},
+	"towerbridge": {
+		"top": Color(0.17, 0.30, 0.55), "horizon": Color(0.75, 0.77, 0.79),
+		"bounce": Color(0.22, 0.21, 0.19), "coverage": 0.62,
+		"fog_density": 0.00016, "far": 20000.0,
+		"sun_color": Color(1.0, 0.86, 0.70), "sun_energy": 1.4, "ambient": 0.9,
+	},
 }
 const SUN_SCATTER: float = 0.10
 
@@ -106,6 +126,10 @@ func point_sun(azimuth_deg: float, elevation_deg: float) -> void:
 
 func level() -> String:
 	return _quality
+
+# {top, horizon} of the active profile
+func sky_colors() -> Dictionary:
+	return PROFILES[_active]
 
 func sun_direction() -> Vector3:
 	return _light.global_transform.basis.z
