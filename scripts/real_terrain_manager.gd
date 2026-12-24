@@ -624,11 +624,7 @@ const RELIEF_CLAMP: float = 6.0           # cap relief before shading (avoid blo
 func _vertex_color(h: float, max_h: float, normal: Vector3, relief: float, location_id: String) -> Color:
 	var base := _height_color(h, max_h, location_id)
 
-	# absf(): this project's cross-product winding convention (matching
-	# canyon_manager.gd) yields a consistently-signed but not necessarily
-	# positive "up" component, so magnitude (not raw sign) is what tracks
-	# flat vs. steep.
-	var slope_t: float = clamp(1.0 - absf(normal.y), 0.0, 1.0)
+	var slope_t: float = clamp(1.0 - normal.y, 0.0, 1.0)
 	var shadow := Color(0.12, 0.10, 0.09)
 	base = base.lerp(shadow, slope_t * SLOPE_SHADE_STRENGTH)
 
@@ -694,8 +690,8 @@ func _build_mesh(location_id: String) -> void:
 			var v10 := Vector3((x + 1) * cell_m, heights[idx10], z * cell_m)
 			var v01 := Vector3(x * cell_m, heights[idx01], (z + 1) * cell_m)
 			var v11 := Vector3((x + 1) * cell_m, heights[idx11], (z + 1) * cell_m)
-			var n1 := (v10 - v00).cross(v01 - v00).normalized()
-			var n2 := (v01 - v11).cross(v10 - v11).normalized()
+			var n1 := (v01 - v00).cross(v10 - v00).normalized()
+			var n2 := (v10 - v11).cross(v01 - v11).normalized()
 			normals[idx00] += n1
 			normals[idx10] += n1 + n2
 			normals[idx01] += n1 + n2

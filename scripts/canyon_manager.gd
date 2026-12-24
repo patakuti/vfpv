@@ -71,6 +71,9 @@ func _ready() -> void:
 
 	_shared_material = StandardMaterial3D.new()
 	_shared_material.vertex_color_use_as_albedo = true
+	# _height_color() is authored in sRGB; without this Forward+ reads it as
+	# linear and washes sunlit rock out to white.
+	_shared_material.vertex_color_is_srgb = true
 	_shared_material.roughness = 0.80
 
 func activate(player: Node3D) -> void:
@@ -238,6 +241,8 @@ func _create_chunk(coord: Vector2i) -> void:
 	var vert_count := (mesh_resolution + 1) * (mesh_resolution + 1)
 	var colors := PackedColorArray()
 	colors.resize(vert_count)
+	var normals := PackedVector3Array()
+	normals.resize(vert_count)
 
 	for z in range(mesh_resolution + 1):
 		for x in range(mesh_resolution + 1):
@@ -249,6 +254,20 @@ func _create_chunk(coord: Vector2i) -> void:
 			var idx := z * (mesh_resolution + 1) + x
 			heights[idx] = h
 			colors[idx] = _height_color(h)
+
+	# Smooth normals from central differences. Samples just outside the chunk
+	# come from the height function, so lighting has no seams between chunks.
+	var row := mesh_resolution + 1
+	for z in range(row):
+		for x in range(row):
+			var wx := coord.x * CHUNK_SIZE + x * step
+			var wz := coord.y * CHUNK_SIZE + z * step
+			var i := z * row + x
+			var west: float = heights[i - 1] if x > 0 else _sample_height(wx - step, wz)
+			var east: float = heights[i + 1] if x < mesh_resolution else _sample_height(wx + step, wz)
+			var north: float = heights[i - row] if z > 0 else _sample_height(wx, wz - step)
+			var south: float = heights[i + row] if z < mesh_resolution else _sample_height(wx, wz + step)
+			normals[i] = Vector3(west - east, 2.0 * step, north - south).normalized()
 
 	for z in range(mesh_resolution):
 		for x in range(mesh_resolution):
@@ -277,15 +296,13 @@ func _create_chunk(coord: Vector2i) -> void:
 			var c01 := colors[idx01]
 			var c11 := colors[idx11]
 
-			var n1 := (v10 - v00).cross(v01 - v00).normalized()
-			st.set_color(c00); st.set_normal(n1); st.add_vertex(v00)
-			st.set_color(c10); st.set_normal(n1); st.add_vertex(v10)
-			st.set_color(c01); st.set_normal(n1); st.add_vertex(v01)
+			st.set_color(c00); st.set_normal(normals[idx00]); st.add_vertex(v00)
+			st.set_color(c10); st.set_normal(normals[idx10]); st.add_vertex(v10)
+			st.set_color(c01); st.set_normal(normals[idx01]); st.add_vertex(v01)
 
-			var n2 := (v01 - v11).cross(v10 - v11).normalized()
-			st.set_color(c10); st.set_normal(n2); st.add_vertex(v10)
-			st.set_color(c11); st.set_normal(n2); st.add_vertex(v11)
-			st.set_color(c01); st.set_normal(n2); st.add_vertex(v01)
+			st.set_color(c10); st.set_normal(normals[idx10]); st.add_vertex(v10)
+			st.set_color(c11); st.set_normal(normals[idx11]); st.add_vertex(v11)
+			st.set_color(c01); st.set_normal(normals[idx01]); st.add_vertex(v01)
 
 	var mesh := st.commit()
 
