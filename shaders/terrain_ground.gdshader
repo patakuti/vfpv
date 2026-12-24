@@ -14,6 +14,11 @@ varying vec3 world_pos;
 varying vec3 world_normal;
 
 void vertex() {
+	// The reflection camera (water_effects.gd) sits below the water. Pull the
+	// river bed up to the surface there so it can't block the view.
+	if (CAMERA_POSITION_WORLD.y < water_level) {
+		VERTEX.y = max(VERTEX.y, water_level);
+	}
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = NORMAL;  // chunks are never rotated
 }

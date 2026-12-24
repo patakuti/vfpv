@@ -2,6 +2,7 @@ extends Node3D
 
 const SolarPosition = preload("res://scripts/solar_position.gd")
 const StageEnvironment = preload("res://scripts/stage_environment.gd")
+const WaterEffects = preload("res://scripts/water_effects.gd")
 const ScatterField = preload("res://scripts/scatter_field.gd")
 
 var _env: StageEnvironment
@@ -13,6 +14,8 @@ func _ready() -> void:
 	add_child(_env)
 	_env.setup($WorldEnvironment, $DirectionalLight3D, [$Player.fpv_camera, $Player.follow_camera] as Array[Camera3D])
 	_env.level_changed.connect(_on_level_changed)
+	for cam in [$Player.fpv_camera, $Player.follow_camera]:
+		cam.cull_mask = WaterEffects.ALL_LAYERS & ~WaterEffects.LAYER_MIRROR_ONLY
 	_scatter = ScatterField.new()
 	_scatter.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_scatter)
@@ -81,7 +84,7 @@ func switch_stage(stage_name: String) -> void:
 			terrain.setup(player)
 			terrain.set_sun_direction(_env.sun_direction())
 			player.set_spawn(terrain.find_spawn(), Vector3.ZERO)
-			_scatter.start(terrain, player, _env.level())
+			_scatter.start(terrain, player, _env.level(), true)
 		"city":
 			terrain.deactivate()
 			canyon.deactivate()

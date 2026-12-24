@@ -12,3 +12,10 @@ vec3 to_albedo(vec3 linear_color) {
 	return linear_color;
 #endif
 }
+
+// Linear color from a SubViewport texture sampled WITHOUT the source_color
+// hint: measured on 4.6.1, Compatibility ignores that hint for viewport
+// textures, so decoding by hand is the only way to match both renderers.
+vec3 decode_viewport(vec3 srgb) {
+	return mix(pow((srgb + 0.055) / 1.055, vec3(2.4)), srgb / 12.92, lessThan(srgb, vec3(0.04045)));
+}

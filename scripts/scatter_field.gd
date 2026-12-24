@@ -21,6 +21,7 @@ extends Node3D
 # mesh ("near" cell) and the impostor ("far" cell) of one tree coincide and
 # foliage.gdshader can swap them by distance. Plants have no collision.
 
+const WaterEffects = preload("res://scripts/water_effects.gd")
 const Lib = preload("res://scripts/scatter_library.gd")
 
 const BLOCK: float = 64.0
@@ -50,14 +51,18 @@ var _queue: Array = []
 
 var _mat_near: ShaderMaterial
 var _mat_far: ShaderMaterial
+var _mat_mirror: ShaderMaterial  # impostors at every distance, for reflections
+var _mirrored: bool = false
 var _mat_grass: ShaderMaterial
 var _mat_rock: StandardMaterial3D
 
-func start(provider: Object, player: Node3D, quality: String) -> void:
+# mirrored: also provide simplified trees for a water reflection.
+func start(provider: Object, player: Node3D, quality: String, mirrored: bool = false) -> void:
 	stop()
 	if not _mat_near:
 		_mat_near = Lib.foliage_material()
 		_mat_far = Lib.foliage_material()
+		_mat_mirror = Lib.foliage_material()
 		_mat_grass = Lib.foliage_material()
 		_mat_grass.set_shader_parameter("wind_strength", 0.35)
 		_mat_rock = Lib.rock_material()
@@ -65,6 +70,7 @@ func start(provider: Object, player: Node3D, quality: String) -> void:
 			Lib.mesh(kind)  # build on the main thread, not mid-flight
 	_provider = provider
 	_player = player
+	_mirrored = mirrored
 	_apply_preset(quality)
 
 func set_quality(quality: String) -> void:
@@ -80,6 +86,8 @@ func _apply_preset(quality: String) -> void:
 	_mat_far.set_shader_parameter("fade_near", _preset["near"])
 	_mat_far.set_shader_parameter("fade_far", _preset["far"])
 	_mat_far.set_shader_parameter("fade_width", _preset["far"] * 0.2)
+	_mat_mirror.set_shader_parameter("fade_far", _preset["far"])
+	_mat_mirror.set_shader_parameter("fade_width", _preset["far"] * 0.2)
 	_mat_grass.set_shader_parameter("fade_far", _preset["grass"])
 	_mat_grass.set_shader_parameter("fade_width", _preset["grass"] * 0.45)
 	_last_scan = Vector3(INF, INF, INF)
@@ -109,7 +117,7 @@ func _process(_delta: float) -> void:
 	if not _provider or not _player:
 		return
 	var pos := _player.global_position
-	for m in [_mat_near, _mat_far, _mat_grass]:
+	for m in [_mat_near, _mat_far, _mat_mirror, _mat_grass]:
 		m.set_shader_parameter("viewer_pos", pos)
 	if Vector2(pos.x - _last_scan.x, pos.z - _last_scan.z).length() > 12.0:
 		_last_scan = pos
@@ -199,7 +207,15 @@ func _instantiate(key: Array, result: Dictionary) -> void:
 			"grass": mi.material_override = _mat_grass
 		if key[0] != "near":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = WaterEffects.LAYER_DIRECT_ONLY
 		root.add_child(mi)
+		if _mirrored and key[0] == "far":
+			var mirror := MultiMeshInstance3D.new()
+			mirror.multimesh = mm
+			mirror.material_override = _mat_mirror
+			mirror.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mirror.layers = WaterEffects.LAYER_MIRROR_ONLY
+			root.add_child(mirror)
 	add_child(root)
 	_cells[key] = root
 

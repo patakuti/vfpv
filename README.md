@@ -156,11 +156,11 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
   - Landmarks: a to-scale Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge, built from primitives at real-world coordinates/dimensions
   - Mt. Fuji: shading from the full-resolution elevation data, snow cap, volcanic scoria and vegetation zones (fir, golden larch, wind-shaped dwarf larch, pioneer herbs) by real elevation, a sea of clouds, and ~48 km of real surrounding landscape
   - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-October afternoon; Miyajima: winter-solstice sunset; others: equinox, just before sunset)
-  - Water: real-time planar reflection, white spray and rotor ripples when flying low over water
   - Terrain shading based on slope and local relief, so gentle mountains read clearly
 
 ### Common (all platforms)
 
+- **Water** (Terrain and real-world stages) — Real-time planar reflection of the drone and scenery, white spray and rotor ripples when flying low over water
 - **Speed-linked effects** — FOV widens with speed (80°–110°), radial motion blur, chromatic aberration at high speed
 - **Low altitude particles** — Parabolic debris (dust, or spray over water) when flying low and fast
 - **Bank** — Camera/drone tilts during turns; deeper bank on sharp turns
@@ -197,6 +197,7 @@ scripts/
   stage_environment.gd # Per-stage sky, fog, sunlight and auto quality (Terrain / Fuji)
   terrain_manager.gd   # Terrain stage: procedural landscape, quadtree level of detail
   mountain_scenery.gd  # Mt. Fuji rendering: ground, surroundings, sea of clouds
+  water_effects.gd     # Planar reflection and rotor ripples for water surfaces
   scatter_field.gd     # Streams trees, rocks and grass around the player
   scatter_library.gd   # Procedural tree, rock and grass meshes
   procedural_textures.gd  # Runtime-generated noise and foliage textures
@@ -224,6 +225,7 @@ shaders/
   water_reflection.gdshader
   realistic_sky.gdshader    # Terrain / Fuji sky, sun and clouds
   albedo.gdshaderinc        # Renderer-independent color output
+  rotor_ripple.gdshaderinc  # Shared rotor-wash ripple
   ground_common.gdshaderinc # Shared ground texturing helpers
   terrain_ground.gdshader
   mountain_ground.gdshader

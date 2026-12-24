@@ -6,6 +6,7 @@ extends Node3D
 # A parent stays visible until all of its children are ready, so there are
 # never holes, and skirts hide the seams between levels.
 
+const WaterEffects = preload("res://scripts/water_effects.gd")
 const Tex = preload("res://scripts/procedural_textures.gd")
 
 const CHUNK_SIZE: float = 64.0  # level 0
@@ -16,11 +17,13 @@ const PLANT_DENSITY: float = 1.0  # read by scatter_field.gd
 const RIVER_BED: float = -7.0
 
 # split: a chunk is subdivided within split * its own size
+# mirror: resolution of the water reflection (0 = sky color only)
 const PRESETS: Dictionary = {
-	"low": {"split": 1.0, "horizon": 3000.0, "detail": 0},
-	"mid": {"split": 1.3, "horizon": 4200.0, "detail": 1},
-	"high": {"split": 1.7, "horizon": 5600.0, "detail": 2},
+	"low": {"split": 1.0, "horizon": 3000.0, "detail": 0, "mirror": 0.0},
+	"mid": {"split": 1.3, "horizon": 4200.0, "detail": 1, "mirror": 0.35},
+	"high": {"split": 1.7, "horizon": 5600.0, "detail": 2, "mirror": 0.5},
 }
+const MIRROR_DISTANCE: float = 1500.0  # keep in step with lake_water.gdshader
 const UNUSED_FRAMES: int = 90  # frames a hidden chunk is kept before freeing
 const MAX_FINISH_PER_FRAME: int = 3
 
@@ -49,6 +52,7 @@ var _indices: PackedInt32Array
 var _material: ShaderMaterial
 var _water_material: ShaderMaterial
 var _water: MeshInstance3D
+var _water_effects: WaterEffects
 
 func _ready() -> void:
 	# Keep filling in the landscape behind the pause screen.
@@ -73,6 +77,9 @@ func _ready() -> void:
 	_water_material.shader = preload("res://shaders/lake_water.gdshader")
 	_water_material.set_shader_parameter("noise_tex", Tex.noise())
 	_water_material.set_shader_parameter("detail_normal_tex", Tex.normal_map())
+	_water_effects = WaterEffects.new()
+	_water_effects.setup(_water_material, is_water_at_world_xz)
+	add_child(_water_effects)
 
 func _make_noise(freq: float, octaves: int, fractal: int = FastNoiseLite.FRACTAL_FBM) -> FastNoiseLite:
 	var n := FastNoiseLite.new()
@@ -172,8 +179,10 @@ func setup(player: Node3D) -> void:
 		_water.mesh = plane
 		_water.material_override = _water_material
 		_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_water.layers = WaterEffects.LAYER_DIRECT_ONLY
 		add_child(_water)
 	_water.visible = true
+	_water_effects.set_player(player)
 
 func set_sun_direction(dir: Vector3) -> void:
 	_water_material.set_shader_parameter("sun_dir", dir)
@@ -183,6 +192,8 @@ func set_sun_direction(dir: Vector3) -> void:
 func set_quality(level: String) -> void:
 	_preset = PRESETS[level]
 	_material.set_shader_parameter("detail_level", _preset["detail"])
+	if _preset["mirror"] > 0.0:
+		_water_effects.configure_reflection(_preset["mirror"], WaterEffects.ALL_LAYERS & ~WaterEffects.LAYER_DIRECT_ONLY)
 	_dirty = true
 
 func deactivate() -> void:
@@ -193,6 +204,8 @@ func deactivate() -> void:
 		_chunks[key]["node"].queue_free()
 	_chunks.clear()
 	_wanted.clear()
+	_set_mirror(false)
+	_water_effects.set_player(null)
 	if _water:
 		_water.visible = false
 
@@ -247,6 +260,34 @@ func _process(_delta: float) -> void:
 		_dirty = false
 		_update_visible(pos)
 	_start_tasks()
+	if Engine.get_process_frames() % 4 == 0:
+		_set_mirror(_preset["mirror"] > 0.0 and _is_water_in_view(pos))
+
+func _set_mirror(on: bool) -> void:
+	_water_effects.set_reflecting(on)
+	_water_material.set_shader_parameter("mirror_amount", 1.0 if on else 0.0)
+
+# Rendering the reflection costs a second pass over the scenery, so it only
+# runs while a chunk containing water is on screen and close enough to matter.
+func _is_water_in_view(pos: Vector3) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	if not cam:
+		return false
+	var planes := cam.get_frustum()
+	for key in _chunks:
+		var chunk: Dictionary = _chunks[key]
+		if not chunk["water"] or not chunk["mesh"].visible or _distance_to_chunk(key, pos) > MIRROR_DISTANCE:
+			continue
+		var size: float = CHUNK_SIZE * (1 << key.z)
+		var box := AABB(Vector3(key.x * size, WATER_LEVEL - 0.5, key.y * size), Vector3(size, 1.0, size))
+		var inside := true
+		for plane in planes:
+			if plane.is_point_over(box.get_support(-plane.normal)):
+				inside = false
+				break
+		if inside:
+			return true
+	return false
 
 func _distance_to_chunk(key: Vector3i, pos: Vector3) -> float:
 	var size := CHUNK_SIZE * (1 << key.z)
@@ -384,7 +425,7 @@ func _create_chunk(key: Vector3i, data: Dictionary) -> void:
 	node.position = Vector3(key.x * size, 0.0, key.y * size)
 	node.add_child(mi)
 	add_child(node)
-	_chunks[key] = {"node": node, "mesh": mi, "used": Engine.get_process_frames()}
+	_chunks[key] = {"node": node, "mesh": mi, "water": data["water"], "used": Engine.get_process_frames()}
 
 # --- Worker side ---
 
@@ -430,6 +471,7 @@ func _compute_chunk(key: Vector3i) -> void:
 	verts.resize(total)
 	normals.resize(total)
 	colors.resize(total)
+	var water := false
 	var collision := PackedFloat32Array()
 	collision.resize(w * w)
 
@@ -444,6 +486,7 @@ func _compute_chunk(key: Vector3i) -> void:
 				verts[i] = Vector3(x * step, s.x, z * step)
 				colors[i] = Color(s.y, s.z, _forest_density(wx, wz, s), s.w)
 				collision[i] = maxf(s.x, WATER_LEVEL)
+				water = water or s.x < WATER_LEVEL
 	for z in range(w):
 		for x in range(w):
 			var g := (z + 1) * gw + x + 1
@@ -463,5 +506,5 @@ func _compute_chunk(key: Vector3i) -> void:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	_mutex.lock()
-	_results[key] = {"arrays": arrays, "collision": collision}
+	_results[key] = {"arrays": arrays, "collision": collision, "water": water}
 	_mutex.unlock()
