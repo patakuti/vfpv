@@ -13,6 +13,7 @@ static var _cache: Dictionary = {}
 
 # "box": 1 x 1 x 1, base at y = 0
 # "gable": ridge along X; "hip": ridge along X, sloped at the ends as well
+# "drum": upright cylinder, diameter 1; "cone": the same, tapering to a point
 static func mesh(kind: String) -> Mesh:
 	if not _cache.has(kind):
 		match kind:
@@ -25,6 +26,8 @@ static func mesh(kind: String) -> Mesh:
 					[Vector3(-0.5, 1, 0.5), Vector3(0.5, 1, 0.5), Vector3(0.5, 1, -0.5), Vector3(-0.5, 1, -0.5)]])
 			"gable": _cache[kind] = _roof(0.5)
 			"hip": _cache[kind] = _roof(0.22)
+			"drum": _cache[kind] = _drum(0.5)
+			"cone": _cache[kind] = _drum(0.03)
 	return _cache[kind]
 
 # r: half length of the ridge
@@ -36,6 +39,20 @@ static func _roof(r: float) -> Mesh:
 		[Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5), a, b],
 		[Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), b],
 		[Vector3(-0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), a]])
+
+static func _drum(top: float) -> Mesh:
+	const N := 12
+	var faces := []
+	var lid := []
+	for i in range(N):
+		var a := TAU * i / N
+		var b := TAU * (i + 1) / N
+		var pa := Vector3(cos(a), 0, -sin(a))
+		var pb := Vector3(cos(b), 0, -sin(b))
+		faces.append([pa * 0.5, pb * 0.5, pb * top + Vector3.UP, pa * top + Vector3.UP])
+		lid.append(pa * top + Vector3.UP)
+	faces.append(lid)
+	return _polyhedron(faces)
 
 # Faces are given counterclockwise seen from outside.
 static func _polyhedron(faces: Array) -> Mesh:

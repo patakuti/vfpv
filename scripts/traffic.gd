@@ -17,7 +17,8 @@ static func material() -> ShaderMaterial:
 	return _material
 
 # lanes: [start: Vector3, end: Vector3, speed m/s, mean spacing m]
-static func buffers(lanes: Array, rng: RandomNumberGenerator, bus_share: float = 0.08) -> Dictionary:
+# endless: the next chunk continues the lane, so cars keep their size at its ends
+static func buffers(lanes: Array, rng: RandomNumberGenerator, bus_share: float = 0.08, endless: bool = false) -> Dictionary:
 	var out: Dictionary = {}
 	for lane in lanes:
 		var a: Vector3 = lane[0]
@@ -35,7 +36,7 @@ static func buffers(lanes: Array, rng: RandomNumberGenerator, bus_share: float =
 			out[kind].append_array(PackedFloat32Array([
 				x.x, y.x, z.x, a.x, x.y, y.y, z.y, a.y, x.z, y.z, z.z, a.z,
 				c.r, c.g, c.b, 1.0,
-				(i + rng.randf_range(0.0, 0.65)) / count, length, lane[2], rng.randf()]))
+				(i + rng.randf_range(0.0, 0.65)) / count, length, lane[2], 2.0 if endless else 0.0]))
 	return out
 
 static func instantiate(parent: Node3D, data: Dictionary, bounds: AABB) -> void:
@@ -66,9 +67,11 @@ static func _mesh(kind: String) -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if kind == "car":
-		_frustum(st, 0, Vector3(0, 0.32, 0), Vector2(1.80, 4.35), Vector2(1.72, 4.20), 0.52)
-		_frustum(st, 1, Vector3(0, 0.84, -0.18), Vector2(1.66, 2.75), Vector2(1.28, 1.55), 0.52)
-		_frustum(st, 0, Vector3(0, 1.355, -0.18), Vector2(1.30, 1.60), Vector2(1.20, 1.45), 0.05)
+		_frustum(st, 0, Vector3(0, 0.24, 0), Vector2(1.70, 4.22), Vector2(1.82, 4.40), 0.30)
+		_frustum(st, 0, Vector3(0, 0.54, 0), Vector2(1.82, 4.40), Vector2(1.72, 4.10), 0.24)
+		_frustum(st, 0, Vector3(0, 0.78, -0.05), Vector2(1.70, 4.00), Vector2(1.58, 3.20), 0.12)
+		_frustum(st, 1, Vector3(0, 0.88, -0.28), Vector2(1.60, 2.80), Vector2(1.24, 1.55), 0.50)
+		_frustum(st, 0, Vector3(0, 1.375, -0.28), Vector2(1.28, 1.62), Vector2(1.10, 1.35), 0.07)
 		for x in [-1.0, 1.0]:
 			_frustum(st, 3, Vector3(x * 0.62, 0.58, 2.13), Vector2(0.38, 0.06), Vector2(0.38, 0.06), 0.16)
 			_frustum(st, 4, Vector3(x * 0.62, 0.62, -2.13), Vector2(0.40, 0.06), Vector2(0.40, 0.06), 0.14)

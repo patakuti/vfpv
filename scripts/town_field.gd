@@ -44,7 +44,7 @@ func start(provider: Object, player: Node3D, town: Dictionary, radius: float) ->
 	_street = town["street"]
 	rotation.y = _angle  # children live in street-grid coordinates
 	_material = Lib.material()
-	for kind in ["box", "gable", "hip"]:
+	for kind in ["box", "gable", "hip", "drum", "cone"]:
 		Lib.mesh(kind)
 
 func material() -> ShaderMaterial:
@@ -143,17 +143,23 @@ func _collect() -> void:
 		_results.erase(key)
 		_mutex.unlock()
 		var chunk := {"node": null, "boxes": result[1], "body": null}
-		if not result[0].is_empty():
+		if not result[0].is_empty() or result.size() > 2:
 			var node := Node3D.new()
 			var origin := Vector2(key) * _block * Vector2(CHUNK_BLOCKS)
 			node.position = Vector3(origin.x, 0.0, origin.y)
 			Lib.instantiate(node, result[0], _material)
+			if result.size() > 2:
+				_decorate(node, result[2])
 			add_child(node)
 			chunk["node"] = node
 			var t := _to_grid(_player.global_position.x, _player.global_position.z)
 			_update_collision(chunk, _distance(key, t))
 		_chunks[key] = chunk
 		done += 1
+
+# Hook for city_blocks.gd, whose _build_chunk() returns a third element.
+func _decorate(_node: Node3D, _extra: Dictionary) -> void:
+	pass
 
 # --- Worker side ---
 

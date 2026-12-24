@@ -2,7 +2,7 @@ shader_type spatial;
 #include "res://shaders/albedo.gdshaderinc"
 
 // Traffic (scripts/traffic.gd). Each instance drives along its own local +Z
-// on the GPU: INSTANCE_CUSTOM = start fraction, path length, speed, random.
+// on the GPU: INSTANCE_CUSTOM = start fraction, path length, speed, 2 = endless lane.
 // UV.x = part: 0 body, 1 glass, 2 tire, 3 headlight, 4 tail light
 varying float part;
 
@@ -11,7 +11,7 @@ void vertex() {
 	float along = fract(INSTANCE_CUSTOM.x + TIME * INSTANCE_CUSTOM.z / len) * len;
 	VERTEX.z += along;
 	// Shrink at both ends of the path instead of blinking out.
-	float s = smoothstep(0.0, 6.0, along) * (1.0 - smoothstep(len - 6.0, len, along));
+	float s = INSTANCE_CUSTOM.w > 1.0 ? 1.0 : smoothstep(0.0, 6.0, along) * (1.0 - smoothstep(len - 6.0, len, along));
 	VERTEX = vec3(VERTEX.x * s, VERTEX.y * s, VERTEX.z);
 	part = UV.x;
 }

@@ -1161,7 +1161,7 @@ func _compute_spawn(location_id: String, dst_size: int, cell_m: float, max_h: fl
 			# this project is built around.
 			var geo := _golden_gate_geometry(location_id, lm)
 			var approach: Vector3 = geo["south_pos"] - geo["along"] * (GoldenGateModel.SIDE_SPAN + 200.0)
-			_spawn_position = Vector3(approach.x, GoldenGateModel.DECK_HEIGHT + 40.0, approach.z)
+			_spawn_position = Vector3(approach.x, GoldenGateModel.DECK_HEIGHT + 22.0, approach.z)
 			_spawn_rotation = Vector3(0.0, atan2(geo["along"].x, geo["along"].z) + PI, 0.0)
 			return
 		if lm["type"] == "sydney_harbour_bridge":

@@ -26,6 +26,13 @@ const PROFILES: Dictionary = {
 		"sun_elevation": 40.0, "sun_azimuth": 238.0,
 		"sun_color": Color(1.0, 0.92, 0.79), "sun_energy": 1.5, "ambient": 0.85,
 	},
+	"city": {
+		"top": Color(0.13, 0.29, 0.60), "horizon": Color(0.73, 0.76, 0.80),
+		"bounce": Color(0.20, 0.20, 0.20), "coverage": 0.46,
+		"fog_density": 0.00085, "far": 5000.0,
+		"sun_elevation": 41.0, "sun_azimuth": 214.0,
+		"sun_color": Color(1.0, 0.93, 0.82), "sun_energy": 1.5, "ambient": 0.95,
+	},
 	# Coastal stages: the sun's direction and color come from
 	# RealTerrainManager.LOCATIONS[...]["lighting"].
 	"miyajima": {

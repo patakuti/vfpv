@@ -50,7 +50,6 @@ func set_quality(level: String) -> void:
 	if level not in ["low", "mid", "high", "auto"]:
 		return
 	_env.set_quality(level)
-	$CityManager.set_quality(level)
 	$TubeManager.set_quality(level)
 	$RealTerrainManager.set_quality(level)
 
@@ -58,6 +57,7 @@ func set_quality(level: String) -> void:
 func _on_level_changed(level: String) -> void:
 	$TerrainManager.set_quality(level)
 	$CanyonManager.set_quality(level)
+	$CityManager.set_quality(level)
 	$RealTerrainManager.set_scenery_level(level)
 	_scatter.set_quality(level)
 
@@ -90,7 +90,10 @@ func switch_stage(stage_name: String) -> void:
 			canyon.deactivate()
 			tube.deactivate()
 			real.deactivate()
-			city.activate(player)
+			var sky: Dictionary = _env.sky_colors()
+			city.activate(player, sky["top"], sky["horizon"])
+			player.set_spawn(city.spawn_position(), Vector3.ZERO)
+			_scatter.start(city, player, _env.level())
 		"canyon":
 			terrain.deactivate()
 			city.deactivate()
