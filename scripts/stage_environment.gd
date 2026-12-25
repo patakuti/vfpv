@@ -15,7 +15,7 @@ const PROFILES: Dictionary = {
 	},
 	"fuji": {
 		"top": Color(0.07, 0.20, 0.52), "horizon": Color(0.66, 0.75, 0.86),
-		"bounce": Color(0.34, 0.36, 0.40), "coverage": 0.30,
+		"bounce": Color(0.52, 0.56, 0.62), "coverage": 0.30,
 		"fog_density": 0.000035, "far": 40000.0,
 		"sun_color": Color(1.0, 0.94, 0.86), "sun_energy": 1.4, "ambient": 0.8,
 		# About 2.5 times real clean air: photos of the whole mountain are

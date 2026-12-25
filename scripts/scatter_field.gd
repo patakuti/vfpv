@@ -14,6 +14,7 @@ extends Node3D
 #       [kind, height_m, width_m, color]; kind is a scatter_library.gd mesh.
 #       rnd holds three 0-1 random numbers fixed for this plant.
 #   scatter_rock_color(x, z) -> Color
+# Plant and rock colors carry 1 - snow cover in alpha.
 #
 # plus PLANT_DENSITY, a multiplier on the candidate grid per block side, and
 # optionally ROCK_SCALE, a multiplier on rock sizes.
@@ -249,12 +250,12 @@ func _build_cell(key: Array, provider: Object, preset: Dictionary) -> void:
 	_results[key] = out
 	_mutex.unlock()
 
-static func _push(out: Dictionary, kind: String, b: Basis, o: Vector3, c: Color) -> void:
+static func _push(out: Dictionary, kind: String, b: Basis, o: Vector3, c: Color, snow: float = 0.0) -> void:
 	if not out.has(kind):
 		out[kind] = PackedFloat32Array()
 	# Row-major 3x4 transform followed by the instance color.
 	out[kind].append_array(PackedFloat32Array([
-		b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, c.r, c.g, c.b, 1.0]))
+		b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z, c.r, c.g, c.b, 1.0 - snow]))
 
 func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset: Vector2, layer: String, out: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -290,7 +291,7 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 				var rb := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, r_yaw)
 				var tone := lerpf(0.75, 1.3, r_tone)
 				var rock: Color = provider.scatter_rock_color(wx, wz)
-				_push(out, "rock", rb.scaled_local(Vector3.ONE * rock_size), o, rock * tone)
+				_push(out, "rock", rb.scaled_local(Vector3.ONE * rock_size), o, rock * tone, 1.0 - rock.a)
 				continue
 			var plant: Array = provider.scatter_plant(wx, wz, g.w, d.x, Vector3(r_kind, r_size, r_tone))
 			var kind: String = plant[0]
@@ -300,8 +301,8 @@ func _plant_block(provider: Object, preset: Dictionary, bx: int, bz: int, offset
 				kind += "_far"
 			o.y -= 0.02 * plant[1]
 			# Wind-shaped plants all point the same way.
-			var yaw := (r_yaw - PI) * 0.12 + Lib.LEE_YAW if plant[0] == "krummholz" else r_yaw
-			_push(out, kind, Basis(Vector3.UP, yaw).scaled(Vector3(plant[2], plant[1], plant[2])), o, plant[3])
+			var yaw := (r_yaw - PI) * 0.12 + Lib.LEE_YAW if plant[0].begins_with("krummholz") else r_yaw
+			_push(out, kind, Basis(Vector3.UP, yaw).scaled(Vector3(plant[2], plant[1], plant[2])), o, plant[3], 1.0 - plant[3].a)
 
 func _plant_grass(provider: Object, preset: Dictionary, cx: int, cz: int, out: Dictionary) -> void:
 	const SIZE := 32.0

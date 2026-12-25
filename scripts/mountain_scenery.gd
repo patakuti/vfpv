@@ -10,6 +10,7 @@ extends Node3D
 # pixels, so the outer mesh gets an exact square hole for the inner one.
 
 const Tex = preload("res://scripts/procedural_textures.gd")
+const ScatterField = preload("res://scripts/scatter_field.gd")
 
 const SIZE: int = 768            # samples per side of both grids
 const BLOCK_CELLS: int = 64      # mesh cells per culling block
@@ -151,12 +152,15 @@ func _ground_material(job: String, origin: Vector2, extent: float) -> ShaderMate
 	m.set_shader_parameter("dem_extent", extent)
 	m.set_shader_parameter("tree_line", TREE_LINE)
 	m.set_shader_parameter("edge_range", EDGE_RANGE if job == "inner" else 0.0)
+	m.set_shader_parameter("tree_distance", 0.0)
 	return m
 
 func set_detail(level: String) -> void:
 	for m in [_inner_mat, _outer_mat]:
 		if m:
 			m.set_shader_parameter("detail_level", ["low", "mid", "high"].find(level))
+	if _inner_mat:
+		_inner_mat.set_shader_parameter("tree_distance", ScatterField.PRESETS[level]["far"])
 
 func set_sun(dir: Vector3) -> void:
 	for m in _cloud_mats:
@@ -363,36 +367,35 @@ func scatter_density(x: float, z: float) -> Vector4:
 	var below := tree_line_at(x, z) - h  # meters below the tree line
 	var f := _forest.get_noise_2d(x * 2.3, z * 2.3)
 	var plants := 0.95 * smoothstep(-15.0, 45.0, below)                       # closed forest
-	plants = maxf(plants, 0.50 * smoothstep(-170.0, -10.0, below + f * 90.0))  # dwarf larch, alder
-	# Pioneer herbs: clumps on open scoria, gone by ~3000 m
-	plants = maxf(plants, 0.55 * smoothstep(0.08, 0.35, f) * smoothstep(3050.0, 2800.0, h))
-	var rocks := 0.03 + 0.14 * smoothstep(0.0, 0.5, f) * smoothstep(20.0, -150.0, below)
-	return Vector4(plants, 0.0, rocks, 0.30 * smoothstep(-160.0, -20.0, below) * smoothstep(60.0, 0.0, below))
+	plants = maxf(plants, 0.22 * smoothstep(-120.0, -10.0, below + f * 90.0))  # stunted larch, shrubs above the snow
+	var rocks := 0.05 + 0.15 * smoothstep(0.0, 0.5, f) * smoothstep(20.0, -150.0, below)
+	return Vector4(plants, 0.0, rocks, 0.0)
 
-# Zones from the subalpine forest up to bare scoria; sources in 02_design.md.
+# Late February, from the subalpine forest up to open snow; sources in
+# 02_design.md. Alpha = 1 - snow resting on the plant.
 func scatter_plant(x: float, z: float, h: float, _density: float, rnd: Vector3) -> Array:
 	var below := tree_line_at(x, z) - h
 	var spread := lerpf(0.85, 1.15, rnd.z)
-	if below < -60.0 - rnd.x * 110.0:
-		var clump := lerpf(0.5, 1.5, rnd.y)
-		return ["herb", clump * 0.9, clump * spread, Color(0.26, 0.16, 0.06).lerp(Color(0.30, 0.095, 0.05), rnd.z)]
 	if below < 10.0:
-		if rnd.x < 0.45:
-			var bush := lerpf(0.9, 2.4, rnd.y)
-			return ["shrub", bush, bush * 1.3 * spread, Color(0.16, 0.15, 0.055).lerp(Color(0.27, 0.19, 0.06), rnd.z)]
-		var low := lerpf(1.0, 3.0, rnd.y)
-		return ["krummholz", low, low * 1.1 * spread, _larch_color(rnd.z)]
+		var twig := _bare_color(rnd.z)
+		if rnd.x < 0.40:
+			var bush := lerpf(0.5, 1.5, rnd.y)
+			return ["shrub_bare", bush, bush * 1.3 * spread, twig]
+		var low := lerpf(0.8, 2.6, rnd.y)
+		return ["krummholz_bare", low, low * 1.1 * spread, twig]
 	# Trees shorten toward the line; larch gives way to fir below it.
 	var tall := lerpf(4.0, 17.0, smoothstep(0.0, 260.0, below)) * lerpf(0.65, 1.15, rnd.y)
 	var larch := lerpf(0.88, 0.07, smoothstep(30.0, 210.0, below + _forest.get_noise_2d(z, x) * 160.0))
 	if rnd.x < larch:
-		return ["larch", tall, tall * spread, _larch_color(rnd.z)]
+		return ["larch_bare", tall, tall * spread, _bare_color(rnd.z)]
 	if rnd.x > 0.965:
-		return ["birch", tall * 0.75, tall * 0.8 * spread, Color(0.36, 0.29, 0.09).lerp(Color(0.42, 0.27, 0.07), rnd.z)]
-	return ["fir", tall, tall * spread * 1.2, Color(0.058, 0.100, 0.045).lerp(Color(0.115, 0.160, 0.070), rnd.z)]
+		return ["birch_bare", tall * 0.75, tall * 0.8 * spread, Color(0.20, 0.165, 0.14).lerp(Color(0.27, 0.23, 0.20), rnd.z)]
+	var fir := Color(0.040, 0.072, 0.040).lerp(Color(0.080, 0.118, 0.062), rnd.z)
+	fir.a = 1.0 - smoothstep(1700.0, 2300.0, h) * lerpf(0.25, 0.85, rnd.y)
+	return ["fir", tall, tall * spread * 1.2, fir]
 
-func _larch_color(tone: float) -> Color:
-	return Color(0.36, 0.25, 0.07).lerp(Color(0.47, 0.29, 0.055), tone)
+func _bare_color(tone: float) -> Color:
+	return Color(0.27, 0.205, 0.150, 0.80).lerp(Color(0.38, 0.295, 0.205, 0.80), tone)
 
 func scatter_ground(x: float, z: float) -> Vector4:
 	var h := height_on_inner(x, z)
@@ -403,4 +406,4 @@ func scatter_tint(_x: float, _z: float) -> Color:
 	return Color(0.27, 0.215, 0.10)
 
 func scatter_rock_color(_x: float, _z: float) -> Color:
-	return Color(0.20, 0.165, 0.15)
+	return Color(0.20, 0.165, 0.15, 0.15)  # alpha: 85% snow on top

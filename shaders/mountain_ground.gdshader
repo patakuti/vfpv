@@ -4,14 +4,13 @@ render_mode specular_schlick_ggx;
 #include "res://shaders/aerial_haze.gdshaderinc"
 #include "res://shaders/ground_common.gdshaderinc"
 
-// Mt. Fuji and its surroundings, colored by real elevation. Lighting detail
+// Mt. Fuji and its surroundings in late February, colored by real elevation. Lighting detail
 // comes from a map baked from the full-resolution DEM
 // (scripts/mountain_scenery.gd): RG = normal xz, B = local relief (hollow
 // < 0.5 < ridge), A = lake/sea, or the forest edge (see edge_range).
 uniform sampler2D dem_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 dem_origin;   // world xz of the map's corner
 uniform float dem_extent;  // meters covered per side
-uniform float snow_line = 2950.0;
 uniform float tree_line = 2500.0;
 // > 0: dem_tex.a holds the forest edge (0.5 = tree line, over this many
 // meters) instead of water. Shared with the planted trees.
@@ -48,15 +47,19 @@ void fragment() {
 	// Lowlands: a patchwork of fields and settlements between woods
 	vec2 field_id = floor(p.xz / vec2(210.0, 150.0) + macro * 3.0);
 	float field = fract(sin(dot(field_id, vec2(12.9898, 78.233))) * 43758.5453);
-	vec3 fields = mix(vec3(0.15, 0.18, 0.065), vec3(0.29, 0.27, 0.17), field) * (0.7 + mixed * 0.6);
-	vec3 woods = mix(vec3(0.026, 0.050, 0.020), vec3(0.085, 0.105, 0.035), smoothstep(0.3, 0.7, mixed));
+	vec3 fields = mix(vec3(0.17, 0.145, 0.085), vec3(0.27, 0.235, 0.165), field) * (0.7 + mixed * 0.6);
+	// Late February: leafless broadleaf woods between cedar and cypress plantations
+	vec3 woods = mix(vec3(0.024, 0.042, 0.022), vec3(0.105, 0.085, 0.065), smoothstep(0.42, 0.58, mid * 0.6 + macro * 0.4)) * (0.7 + mixed * 0.6);
 	float flat_land = smoothstep(0.955, 0.992, n.y) * smoothstep(0.42, 0.58, mid * 0.5 + macro * 0.5) * smoothstep(1250.0, 850.0, p.y);
 	vec3 col = mix(woods, fields, flat_land);
-	// Golden larch belt just below the tree line, dark fir further down
+	// Subalpine fir, with a belt of bare larch just below the tree line
+	float subalpine = smoothstep(1450.0, 1750.0, p.y + (mid - 0.5) * 300.0);
+	col = mix(col, vec3(0.022, 0.040, 0.024) * (0.6 + mixed * 0.8), subalpine);
 	float belt = 1.0 - smoothstep(30.0, 230.0, below + (mid - 0.5) * 200.0);
-	col = mix(col, vec3(0.215, 0.140, 0.038) * (0.55 + mixed * 0.8), belt * 0.85);
-	// Under the real trees nearby, show soil instead of canopy
-	col = mix(col, mix(vec3(0.030, 0.036, 0.017), vec3(0.072, 0.052, 0.030), smoothstep(0.35, 0.65, small * 0.5 + fine * 0.5)), (1.0 - smoothstep(tree_distance * 0.35, tree_distance * 0.8 + 0.1, dist)) * (1.0 - flat_land));
+	col = mix(col, vec3(0.105, 0.080, 0.060) * (0.55 + mixed * 0.8), belt * 0.85);
+	// Under the real trees nearby, show the forest floor instead of canopy
+	float floor_seen = (1.0 - smoothstep(tree_distance * 0.35, tree_distance * 0.8 + 0.1, dist)) * (1.0 - flat_land);
+	col = mix(col, mix(vec3(0.030, 0.036, 0.017), vec3(0.072, 0.052, 0.030), smoothstep(0.35, 0.65, small * 0.5 + fine * 0.5)), floor_seen);
 
 	// Volcanic scoria: dark grey-brown, redder in patches, streaked downhill
 	float bare = 1.0 - smoothstep(-25.0, 25.0, below + (small - 0.5) * 60.0);
@@ -65,22 +68,31 @@ void fragment() {
 	float cliff = rock_pattern(p, n, near);
 	float rocky = smoothstep(0.80, 0.66, n.y + (small - 0.5) * 0.2);
 	scoria = mix(scoria, mix(vec3(0.085, 0.075, 0.070), vec3(0.27, 0.24, 0.22), cliff), rocky);
-	// Low scrub and dry grass thin out over the first ~150 m of open slope
-	float scrub = smoothstep(-190.0, -10.0, below) * smoothstep(0.42, 0.60, small * 0.6 + mid * 0.4);
-	scoria = mix(scoria, vec3(0.125, 0.105, 0.042) * (0.6 + fine * 0.8), scrub * 0.7);
+	scoria *= vec3(0.64, 0.70, 0.76);  // damp
 	col = mix(col, scoria, bare);
 
-	// Snow lingers in gullies well below the solid cap, and slips off ribs
-	float snow_alt = p.y - relief * 520.0 + (mid - 0.5) * 330.0 + (small - 0.5) * 150.0;
-	float snow = smoothstep(snow_line - 90.0, snow_line + 170.0, snow_alt);
-	snow *= smoothstep(0.52, 0.70, n.y + (cliff - 0.5) * 0.22 + smoothstep(3200.0, 3700.0, p.y) * 0.05);
-	vec3 snow_col = vec3(0.56, 0.61, 0.69) * (0.93 + (fine - 0.5) * 0.16);
+	// Snow deepens with altitude, starts lower on north slopes, and shows
+	// only in part where a forest canopy covers it.
+	float floor_snow = smoothstep(1350.0, 1950.0, p.y - n.z * 350.0 + (mid - 0.5) * 500.0 + (small - 0.5) * 220.0);
+	floor_snow *= mix(0.02 + 0.16 * mixed * mixed + 0.45 * mixed * smoothstep(2050.0, 2550.0, p.y), 1.0, max(floor_seen, flat_land));
+	// Above the trees the west wind scours ribs down to the scoria and fills
+	// the hollows; less rock shows toward the summit.
+	vec2 wind = mat2(vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071)) * p.xz;
+	float drift = mix(gnoise(wind * vec2(0.021, 0.0042)), 0.5, smoothstep(700.0, 4000.0, dist));
+	float exposed = relief * 1.25 + (mid - 0.5) * 0.9 + (small - 0.5) * 0.6 + (drift - 0.5) * 0.9
+		- n.x * 0.30 + n.z * 0.15 - (p.y - 2550.0) / 1250.0 * 0.45;
+	float open_snow = 1.0 - smoothstep(0.10, 0.42, exposed);
+	float snow = mix(floor_snow, open_snow, bare);
+	snow *= smoothstep(0.50, 0.68, n.y + (cliff - 0.5) * 0.22 + smoothstep(3200.0, 3700.0, p.y) * 0.05);
+	// Wind crust: long ripples, readable at speed from a few meters up
+	float ripple = near > 0.0 ? mix(0.5, gnoise(wind * vec2(0.19, 0.036)), near) : 0.5;
+	vec3 snow_col = vec3(0.60, 0.645, 0.71) * (0.84 + (ripple - 0.5) * 0.60 + (drift - 0.5) * 0.34);
 	col = mix(col, snow_col, snow);
 
 	// Lakes
 	col = mix(col, vec3(0.018, 0.055, 0.085), water);
 
-	float rough = mix(0.9, 0.38, snow) * (1.0 - water * 0.92);
+	float rough = mix(0.9, 0.38 + 0.30 * near, snow) * (1.0 - water * 0.92);
 	float canopy = (1.0 - bare) * (1.0 - flat_land);
 	n = detail_bump(p, n, 0.0042, rough * 0.28);
 	n = detail_bump(p, n, 0.021, rough * mix(0.30, 0.65, canopy) * (1.0 - smoothstep(1500.0, 7000.0, dist)));
