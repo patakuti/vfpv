@@ -7,15 +7,22 @@ render_mode specular_schlick_ggx;
 // Mt. Fuji and its surroundings in late February, colored by real elevation. Lighting detail
 // comes from a map baked from the full-resolution DEM
 // (scripts/mountain_scenery.gd): RG = normal xz, B = local relief (hollow
-// < 0.5 < ridge), A = lake/sea, or the forest edge (see edge_range).
+// < 0.5 < ridge), A = forest edge or water (see mountain_scenery.gd).
 uniform sampler2D dem_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 dem_origin;   // world xz of the map's corner
 uniform float dem_extent;  // meters covered per side
-uniform float tree_line = 2500.0;
-// > 0: dem_tex.a holds the forest edge (0.5 = tree line, over this many
-// meters) instead of water. Shared with the planted trees.
-uniform float edge_range = 0.0;
-uniform float tree_distance = 900.0;  // 0 where no trees are scattered
+// Coarser map to blend into over the last rim_width meters before this
+// map's edge, so the shading has no seam. Unused while rim_width is 0.
+uniform sampler2D rim_tex : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 rim_origin;
+uniform float rim_extent = 1.0;
+uniform float rim_width = 0.0;
+uniform float edge_range = 900.0;
+uniform float edge_zero = 0.42;
+// Real trees stand above this band and within tree_distance.
+uniform float forest_bottom = 1000.0;
+uniform float forest_full = 1300.0;
+uniform float tree_distance = 900.0;
 
 varying vec3 world_pos;
 
@@ -27,11 +34,15 @@ void fragment() {
 	vec3 p = world_pos;
 	float dist = length(VERTEX);
 	vec4 dem = texture(dem_tex, (p.xz - dem_origin) / dem_extent);
+	if (rim_width > 0.0) {
+		vec2 inside = min(p.xz - dem_origin, dem_origin + dem_extent - p.xz);
+		dem = mix(texture(rim_tex, (p.xz - rim_origin) / rim_extent), dem, smoothstep(0.0, rim_width, min(inside.x, inside.y)));
+	}
 	vec3 n = vec3(dem.r * 2.0 - 1.0, 0.0, dem.g * 2.0 - 1.0);
 	n.y = sqrt(max(1.0 - dot(n.xz, n.xz), 0.02));
 	float relief = dem.b * 2.0 - 1.0;
-	float water = edge_range > 0.0 ? 0.0 : smoothstep(0.5, 0.8, dem.a);
-	float below = edge_range > 0.0 ? (dem.a - 0.5) * edge_range : tree_line - p.y;
+	float water = smoothstep(0.90, 0.97, dem.a);
+	float below = (dem.a - edge_zero) * edge_range;  // meters below the tree line
 
 	float macro = gnoise(p.xz * 0.00031);
 	// Two rotated samples at unrelated scales hide the texture's repeat,
@@ -54,11 +65,11 @@ void fragment() {
 	vec3 col = mix(woods, fields, flat_land);
 	// Subalpine fir, with a belt of bare larch just below the tree line
 	float subalpine = smoothstep(1450.0, 1750.0, p.y + (mid - 0.5) * 300.0);
-	col = mix(col, vec3(0.022, 0.040, 0.024) * (0.6 + mixed * 0.8), subalpine);
+	col = mix(col, vec3(0.007, 0.012, 0.010) * (0.4 + mixed * 1.2), subalpine);
 	float belt = 1.0 - smoothstep(30.0, 230.0, below + (mid - 0.5) * 200.0);
 	col = mix(col, vec3(0.105, 0.080, 0.060) * (0.55 + mixed * 0.8), belt * 0.85);
 	// Under the real trees nearby, show the forest floor instead of canopy
-	float floor_seen = (1.0 - smoothstep(tree_distance * 0.35, tree_distance * 0.8 + 0.1, dist)) * (1.0 - flat_land);
+	float floor_seen = (1.0 - smoothstep(tree_distance * 0.35, tree_distance * 0.8, dist)) * (1.0 - flat_land) * smoothstep(forest_bottom, forest_full, p.y);
 	col = mix(col, mix(vec3(0.030, 0.036, 0.017), vec3(0.072, 0.052, 0.030), smoothstep(0.35, 0.65, small * 0.5 + fine * 0.5)), floor_seen);
 
 	// Volcanic scoria: dark grey-brown, redder in patches, streaked downhill
@@ -74,7 +85,7 @@ void fragment() {
 	// Snow deepens with altitude, starts lower on north slopes, and shows
 	// only in part where a forest canopy covers it.
 	float floor_snow = smoothstep(1350.0, 1950.0, p.y - n.z * 350.0 + (mid - 0.5) * 500.0 + (small - 0.5) * 220.0);
-	floor_snow *= mix(0.02 + 0.16 * mixed * mixed + 0.45 * mixed * smoothstep(2050.0, 2550.0, p.y), 1.0, max(floor_seen, flat_land));
+	floor_snow *= mix(0.01 + 0.05 * mixed * mixed + 0.45 * mixed * smoothstep(2050.0, 2550.0, p.y), 1.0, max(floor_seen, flat_land));
 	// Above the trees the west wind scours ribs down to the scoria and fills
 	// the hollows; less rock shows toward the summit.
 	vec2 wind = mat2(vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071)) * p.xz;
