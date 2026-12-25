@@ -24,7 +24,7 @@ Drone FPV low-altitude high-speed flight experience built with Godot Engine 4. P
   </tr>
 </table>
 
-https://github.com/user-attachments/assets/a54a5120-c1d1-4f38-bcaa-00fb4acdf352
+https://github.com/user-attachments/assets/02269c7f-2bb6-4c2a-81b7-2f53e2dca8fc
 
 ### Real World Stages
 
@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/a54a5120-c1d1-4f38-bcaa-00fb4acdf352
   </tr>
 </table>
 
-https://github.com/user-attachments/assets/dbc71a8b-5d0c-4e7d-93e5-cee1c9130875
+https://github.com/user-attachments/assets/623cb402-3dcb-4696-a0c7-dcc939b40017
 
 ## Motivation
 
@@ -155,8 +155,8 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 - **Real-world stages** (`fuji` / `miyajima` / `goldengate` / `towerbridge`) — Download real elevation data at runtime (network required) and build the terrain to fly around. Data: GSI for Japan, AWS Terrain Tiles overseas.
   - Landmarks: the Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge at their real coordinates and published dimensions; unpublished details are estimated. The shrine halls and pagoda are simplified and placed approximately
   - Miyajima / Golden Gate / Tower Bridge: smooth shorelines, a sea with waves and surf, regional vegetation and real surrounding landscape. The towns are invented, not copies of the real buildings
-  - Mt. Fuji: shading from the full-resolution elevation data, snow cap, volcanic scoria and vegetation zones (fir, golden larch, wind-shaped dwarf larch, pioneer herbs) by real elevation, a sea of clouds, and ~48 km of real surrounding landscape
-  - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-October afternoon; others: late afternoon, Miyajima at the winter solstice and the bridges at the equinox)
+  - Mt. Fuji: shading from the full-resolution elevation data, late-February snow with wind-scoured ribs of volcanic scoria, snowy fir and leafless larch by real elevation, the blue haze of distant slopes, a sea of clouds, and ~48 km of real surrounding landscape
+  - Lighting: the sun is placed at a real astronomical position for the location (Fuji: late-February afternoon; others: late afternoon, Miyajima at the winter solstice and the bridges at the equinox)
 
 ### Common (all platforms)
 

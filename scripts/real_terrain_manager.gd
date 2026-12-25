@@ -61,9 +61,9 @@ const LOCATIONS: Dictionary = {
 		# vertex-colored mesh in this file.
 		"scenery": "mountain",
 		"wide_zoom": 11,
-		# Late-October afternoon: low enough for the ribs and gullies to cast
-		# shading, and the season of the first snow and golden larches.
-		"lighting": {"month": 10, "day": 25, "target_elevation_deg": 24.0, "light_color": Color(1.0, 0.90, 0.76)},
+		# Late-February afternoon: low enough for the ribs and gullies to cast
+		# shading, and near the deepest snow cover of the year.
+		"lighting": {"month": 2, "day": 25, "target_elevation_deg": 24.0, "light_color": Color(1.0, 0.94, 0.86)},
 	},
 	"miyajima": {
 		"name": "Miyajima (Itsukushima Shrine)",

@@ -15,6 +15,7 @@ uniform float fade_width = 60.0;
 
 varying vec3 tri_pos;
 varying vec3 tri_weight;
+varying float up;
 
 void vertex() {
 	vec3 a = abs(NORMAL);
@@ -22,6 +23,7 @@ void vertex() {
 	tri_weight = a / dot(a, vec3(1.0));
 	TANGENT = normalize(vec3(a.y + a.z, 0.0, -a.x));
 	BINORMAL = normalize(vec3(0.0, a.x + a.z, -a.y));
+	up = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 	float d = distance(MODEL_MATRIX[3].xyz, viewer_pos);
 	VERTEX *= 1.0 - smoothstep(fade_far - fade_width, fade_far, d);
 }
@@ -33,7 +35,10 @@ vec3 triplanar(sampler2D tex) {
 }
 
 void fragment() {
-	ALBEDO = to_albedo(COLOR.rgb * triplanar(noise_tex));
+	vec3 grain = triplanar(noise_tex);
+	// Alpha = 1 - snow cover, which settles on the upper side.
+	float snow = (1.0 - COLOR.a) * smoothstep(0.35, 0.65, up + (grain.r - 0.5) * 0.6);
+	ALBEDO = to_albedo(mix(COLOR.rgb * grain, vec3(0.60, 0.64, 0.70), snow));
 	NORMAL_MAP = triplanar(normal_tex);
 	NORMAL_MAP_DEPTH = 1.2;
 	ROUGHNESS = 0.95;

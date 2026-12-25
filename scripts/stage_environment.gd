@@ -15,9 +15,12 @@ const PROFILES: Dictionary = {
 	},
 	"fuji": {
 		"top": Color(0.07, 0.20, 0.52), "horizon": Color(0.66, 0.75, 0.86),
-		"bounce": Color(0.34, 0.36, 0.40), "coverage": 0.30,
-		"fog_density": 0.000055, "far": 40000.0,
-		"sun_color": Color(1.0, 0.90, 0.76), "sun_energy": 1.4, "ambient": 0.8,
+		"bounce": Color(0.52, 0.56, 0.62), "coverage": 0.30,
+		"fog_density": 0.000035, "far": 40000.0,
+		"sun_color": Color(1.0, 0.94, 0.86), "sun_energy": 1.4, "ambient": 0.8,
+		# About 2.5 times real clean air: photos of the whole mountain are
+		# taken from 20-50 km away, the stage is flown within ~10 km.
+		"air_scatter": Vector3(1.45e-5, 3.4e-5, 8.3e-5),
 	},
 	"canyon": {
 		"top": Color(0.08, 0.25, 0.61), "horizon": Color(0.76, 0.76, 0.76),
@@ -91,6 +94,7 @@ func apply(stage: String) -> void:
 	for prop in _default_light:
 		_light.set(prop, _default_light[prop])
 	_active = stage if PROFILES.has(stage) else ""
+	_set_air(PROFILES.get(_active, {}))
 	if _active == "":
 		_world_env.environment = _default_env
 		for cam in _cameras:
@@ -130,6 +134,12 @@ func apply(stage: String) -> void:
 	if p.has("sun_elevation"):
 		point_sun(p["sun_azimuth"], p["sun_elevation"])
 	set_quality(_mode)
+
+# Blue haze of clear air, see shaders/aerial_haze.gdshaderinc.
+func _set_air(p: Dictionary) -> void:
+	var light: Color = p.get("horizon", Color.BLACK).srgb_to_linear()
+	RenderingServer.global_shader_parameter_set("air_scatter", p.get("air_scatter", Vector3.ZERO))
+	RenderingServer.global_shader_parameter_set("air_light", Vector3(light.r, light.g, light.b))
 
 # Compass azimuth (0=north=-Z, 90=east=+X, clockwise) and elevation, degrees.
 func point_sun(azimuth_deg: float, elevation_deg: float) -> void:

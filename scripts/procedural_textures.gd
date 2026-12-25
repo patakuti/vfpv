@@ -4,7 +4,7 @@ extends RefCounted
 # built once, on first use, and cached for the life of the process.
 
 const NOISE_SIZE: int = 512
-const ATLAS_CELLS := Vector2i(4, 2)  # 256 px each, see foliage_atlas()
+const ATLAS_CELLS := Vector2i(4, 3)  # 256 px each, see foliage_atlas()
 
 static var _noise_tex: Texture2D
 static var _normal_tex: Texture2D
@@ -57,6 +57,11 @@ static func foliage_atlas() -> Texture2D:
 	_paint_broadleaf(img, rng)
 	_paint_pine_tufts(img, rng)
 	_paint_pine(img, rng)
+	# Third row: the same trees without leaves
+	_paint_bare_branch(img, rng, Rect2i(0, 512, 256, 256))
+	_paint_bare_twigs(img, rng, Rect2i(256, 512, 256, 256))
+	_paint_bare_conifer(img, rng, Rect2i(512, 512, 256, 256))
+	_paint_bare_broadleaf(img, rng, Rect2i(768, 512, 256, 256))
 	img.generate_mipmaps()
 	_atlas = ImageTexture.create_from_image(img)
 	return _atlas
@@ -109,6 +114,67 @@ static func _paint_leaf_cluster(img: Image, rng: RandomNumberGenerator) -> void:
 		var p := center + Vector2(cos(a), sin(a)) * r
 		# Later stamps are painted on top and brighter: fakes depth.
 		_stamp(img, cell, p, rng.randf_range(8.0, 13.0), rng.randf_range(4.0, 6.5), rng.randf() * TAU, lerpf(0.42, 0.95, i / 330.0) * rng.randf_range(0.85, 1.05))
+
+static func _stroke(img: Image, cell: Rect2i, from: Vector2, to: Vector2, w0: float, w1: float, lum: float) -> void:
+	var n := maxi(int(from.distance_to(to) / 2.0), 1)
+	var a := (to - from).angle()
+	for i in range(n + 1):
+		var t := i / float(n)
+		_stamp(img, cell, from.lerp(to, t), 2.0, maxf(lerpf(w0, w1, t), 0.8), a, lum)
+
+# Larch limb in winter: bare side twigs with short, knobby spurs.
+static func _paint_bare_branch(img: Image, rng: RandomNumberGenerator, cell: Rect2i) -> void:
+	var o := Vector2(cell.position)
+	_stroke(img, cell, o + Vector2(6, 128), o + Vector2(246, 128), 3.0, 1.2, 0.55)
+	for i in range(20):
+		var t := (i + rng.randf()) / 20.0
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var root := o + Vector2(10.0 + t * 225.0, 128)
+		var a := side * rng.randf_range(0.6, 1.05)
+		var tip := root + Vector2(cos(a), sin(a)) * lerpf(108.0, 20.0, t * t) * rng.randf_range(0.6, 1.0)
+		_stroke(img, cell, root, tip, 1.9, 1.0, rng.randf_range(0.65, 0.9))
+		for k in range(7):
+			var p := root.lerp(tip, (k + 0.6) / 7.0)
+			var sa := a + (0.8 if k % 2 == 0 else -0.8)
+			_stroke(img, cell, p, p + Vector2(cos(sa), sin(sa)) * rng.randf_range(7.0, 22.0), 1.1, 0.9, rng.randf_range(0.7, 1.0))
+
+# A tangle of forking twigs for birch crowns and shrubs.
+static func _paint_bare_twigs(img: Image, rng: RandomNumberGenerator, cell: Rect2i) -> void:
+	var c := Vector2(cell.position) + Vector2(128, 128)
+	for i in range(15):
+		var a := TAU * i / 15.0 + rng.randf_range(-0.2, 0.2)
+		var mid := c + Vector2(cos(a), sin(a)) * rng.randf_range(38.0, 60.0)
+		_stroke(img, cell, c, mid, 2.2, 1.5, 0.6)
+		for k in range(4):
+			var b := a + rng.randf_range(-0.8, 0.8)
+			var e := mid + Vector2(cos(b), sin(b)) * rng.randf_range(28.0, 56.0)
+			_stroke(img, cell, mid, e, 1.4, 0.9, rng.randf_range(0.7, 1.0))
+
+static func _paint_bare_conifer(img: Image, rng: RandomNumberGenerator, cell: Rect2i) -> void:
+	var o := Vector2(cell.position)
+	_stroke(img, cell, o + Vector2(128, 8), o + Vector2(128, 250), 1.2, 3.8, 0.5)
+	for i in range(40):
+		var t := i / 39.0  # 0 = lowest, 1 = tip
+		var root := o + Vector2(128, lerpf(214.0, 12.0, t))
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var reach := (pow(1.0 - t, 0.75) * 80.0 + 4.0) * rng.randf_range(0.6, 1.08)
+		var tip := root + Vector2(side * reach, reach * rng.randf_range(-0.12, 0.30))
+		_stroke(img, cell, root, tip, 1.5, 0.9, rng.randf_range(0.6, 0.95))
+		for k in range(int(reach / 14.0)):
+			var p := root.lerp(tip, (k + 0.5) * 14.0 / reach)
+			_stroke(img, cell, p, p + Vector2(side * 6.0, rng.randf_range(-7.0, 9.0)), 1.0, 0.8, rng.randf_range(0.65, 1.0))
+
+static func _paint_bare_broadleaf(img: Image, rng: RandomNumberGenerator, cell: Rect2i) -> void:
+	var o := Vector2(cell.position)
+	_stroke(img, cell, o + Vector2(128, 250), o + Vector2(128, 120), 5.0, 3.0, 0.6)
+	for i in range(18):
+		var root := o + Vector2(128, lerpf(180.0, 112.0, i / 17.0))
+		var a := -PI * 0.5 + rng.randf_range(-1.15, 1.15)
+		var mid := root + Vector2(cos(a), sin(a)) * rng.randf_range(38.0, 62.0)
+		_stroke(img, cell, root, mid, 2.4, 1.6, 0.65)
+		for k in range(6):
+			var b := a + rng.randf_range(-0.75, 0.75)
+			_stroke(img, cell, mid, mid + Vector2(cos(b), sin(b)) * rng.randf_range(20.0, 48.0), 1.3, 0.8, rng.randf_range(0.7, 1.0))
 
 # half_width: widest spread in px; fullness < 1 lets the sky show through.
 static func _paint_conifer(img: Image, rng: RandomNumberGenerator, cell: Rect2i, half_width: float, fullness: float) -> void:
