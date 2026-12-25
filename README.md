@@ -24,7 +24,7 @@ Drone FPV low-altitude high-speed flight experience built with Godot Engine 4. P
   </tr>
 </table>
 
-https://github.com/user-attachments/assets/a54a5120-c1d1-4f38-bcaa-00fb4acdf352
+https://github.com/user-attachments/assets/02269c7f-2bb6-4c2a-81b7-2f53e2dca8fc
 
 ### Real World Stages
 
@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/a54a5120-c1d1-4f38-bcaa-00fb4acdf352
   </tr>
 </table>
 
-https://github.com/user-attachments/assets/dbc71a8b-5d0c-4e7d-93e5-cee1c9130875
+https://github.com/user-attachments/assets/623cb402-3dcb-4696-a0c7-dcc939b40017
 
 ## Motivation
 
