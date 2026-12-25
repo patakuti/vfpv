@@ -6,6 +6,13 @@ shader_type spatial;
 // UV.x = part: 0 body, 1 glass, 2 tire, 3 headlight, 4 tail light
 varying float part;
 
+// Optional road profile: road height every profile_step meters along the
+// world axis from profile_origin toward profile_dir. Unused if step is 0.
+uniform float profile[64];
+uniform vec2 profile_origin = vec2(0.0);
+uniform vec2 profile_dir = vec2(0.0, 1.0);
+uniform float profile_step = 0.0;
+
 void vertex() {
 	float len = INSTANCE_CUSTOM.y;
 	float along = fract(INSTANCE_CUSTOM.x + TIME * INSTANCE_CUSTOM.z / len) * len;
@@ -13,6 +20,13 @@ void vertex() {
 	// Shrink at both ends of the path instead of blinking out.
 	float s = INSTANCE_CUSTOM.w > 1.0 ? 1.0 : smoothstep(0.0, 6.0, along) * (1.0 - smoothstep(len - 6.0, len, along));
 	VERTEX = vec3(VERTEX.x * s, VERTEX.y * s, VERTEX.z);
+	if (profile_step > 0.0) {
+		// Sampled at each vertex, so cars also pitch with the slope.
+		vec2 w = (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0)).xz;
+		float t = clamp(dot(w - profile_origin, profile_dir) / profile_step, 0.0, 62.99);
+		int i = int(t);
+		VERTEX.y += mix(profile[i], profile[i + 1], t - float(i));
+	}
 	part = UV.x;
 }
 

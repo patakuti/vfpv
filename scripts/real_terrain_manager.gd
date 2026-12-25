@@ -499,6 +499,13 @@ func _build_location(location_id: String) -> void:
 			if lm["type"] in ["shrine", "pagoda"]:
 				var at := _latlon_to_local_xz(location_id, lm["lat"], lm["lon"])
 				scenery_node.add_clearing(at, at + Vector2(0.1, 0.0), 62.0 if lm["type"] == "shrine" else 13.0)
+			if lm["type"] == "golden_gate_bridge":
+				# No trees on the viaducts and around the tunnel mouths
+				var geo := _golden_gate_geometry(location_id, lm)
+				var reach: Vector3 = geo["along"] * (GoldenGateModel.SIDE_SPAN + 900.0)
+				var from: Vector3 = geo["south_pos"] - reach
+				var to: Vector3 = geo["north_pos"] + reach
+				scenery_node.add_clearing(Vector2(from.x, from.z), Vector2(to.x, to.z), 24.0)
 			if lm["type"] == "tower_bridge":
 				# Keep the approach roads and the spawn corridor free of houses.
 				var geo := _tower_bridge_geometry(location_id, lm)
@@ -506,6 +513,9 @@ func _build_location(location_id: String) -> void:
 				var from: Vector3 = geo["south_pos"] - reach
 				var to: Vector3 = geo["north_pos"] + reach
 				scenery_node.add_clearing(Vector2(from.x, from.z), Vector2(to.x, to.z), 26.0)
+				var across: Vector3 = Vector3.UP.cross(geo["along"]) * TowerBridgeModel.VIADUCT_HALF
+				for end in [from - geo["along"] * 11.0, to + geo["along"] * 11.0]:
+					scenery_node.add_clearing(Vector2(end.x - across.x, end.z - across.z), Vector2(end.x + across.x, end.z + across.z), 24.0)
 	else:
 		scenery_node = MountainScenery.new()
 	scenery_node.visible = false

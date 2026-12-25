@@ -36,6 +36,7 @@ static func build(root: StaticBody3D, span: float, yaw: float, ground: Callable)
 	var asphalt := Builder.material(Builder.Kind.ASPHALT, Color(0.25, 0.25, 0.255), {"yaw": yaw, "roughness": 0.93, "wear": 0.25, "worn_color": Color(0.33, 0.32, 0.31)})
 	var paint := Builder.material(Builder.Kind.PAINT, Color(0.86, 0.85, 0.80), {"yaw": yaw, "wear": 0.5, "worn_color": Color(0.4, 0.4, 0.4)})
 	var yellow := Builder.material(Builder.Kind.PAINT, Color(0.85, 0.62, 0.12), {"yaw": yaw, "wear": 0.3, "worn_color": Color(0.4, 0.4, 0.4)})
+	var barrier := Builder.material(Builder.Kind.CONCRETE, Color(0.62, 0.60, 0.55), {"yaw": yaw, "roughness": 0.85, "wear": 0.5, "worn_color": Color(0.33, 0.32, 0.30)})
 	var b := Builder.new()
 
 	for z in [0.0, span]:
@@ -43,19 +44,22 @@ static func build(root: StaticBody3D, span: float, yaw: float, ground: Callable)
 	for side in [-1.0, 1.0]:
 		_cables(b, side * CABLE_SPACING * 0.5, span, orange, thin)
 	var ends := [-SIDE_SPAN, span + SIDE_SPAN]
-	_deck(b, root, ends[0], ends[1], orange, thin, asphalt, paint, yellow)
-	_approach(b, root, ends[0], -1.0, concrete, asphalt, paint, ground)
-	_approach(b, root, ends[1], 1.0, concrete, asphalt, paint, ground)
+	_deck(b, root, ends[0], ends[1], orange, thin, asphalt, paint)
+	var south := _approach(b, root, ends[0], -1.0, concrete, asphalt, paint, ground)
+	var north := _approach(b, root, ends[1], 1.0, concrete, asphalt, paint, ground)
+	_median(b, root, south, north, barrier, yellow)
 	b.commit(root)
 
 	var lanes := []
+	# Right-hand traffic; +X is west, so northbound (+Z) keeps to -X. Lanes run
+	# from behind one tunnel's dark end to behind the other's.
 	for i in range(3):
-		var x := 1.6 + i * 3.1
-		lanes.append([Vector3(-x, DECK_HEIGHT + 1.72, ends[1]), Vector3(-x, DECK_HEIGHT + 1.72, ends[0]), 19.0 + i, 62.0])
-		lanes.append([Vector3(x, DECK_HEIGHT + 1.72, ends[0]), Vector3(x, DECK_HEIGHT + 1.72, ends[1]), 19.0 + i, 55.0])
+		var x := 1.75 + i * 3.1
+		lanes.append([Vector3(x, DECK_HEIGHT + 1.72, north), Vector3(x, DECK_HEIGHT + 1.72, south), 21.0 - i, 62.0])
+		lanes.append([Vector3(-x, DECK_HEIGHT + 1.72, south), Vector3(-x, DECK_HEIGHT + 1.72, north), 21.0 - i, 55.0])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	Traffic.instantiate(root, Traffic.buffers(lanes, rng, 0.0), AABB(Vector3(-12, 60, ends[0]), Vector3(24, 15, ends[1] - ends[0])))
+	Traffic.instantiate(root, Traffic.buffers(lanes, rng, 0.0, true), AABB(Vector3(-12, 60, south), Vector3(24, 15, north - south)))
 
 static func _collide(root: StaticBody3D, at: Vector3, size: Vector3, basis: Basis = Basis.IDENTITY) -> void:
 	var shape := BoxShape3D.new()
@@ -159,7 +163,7 @@ static func _cables(b: Builder, x: float, span: float, steel: Material, thin: Ma
 				b.box(thin, Vector3(x, (y + DECK_HEIGHT) * 0.5, z + dz), Vector3(0.13, y - DECK_HEIGHT, 0.13))
 		z += SUSPENDER_SPACING
 
-static func _deck(b: Builder, root: StaticBody3D, from: float, to: float, steel: Material, thin: Material, asphalt: Material, paint: Material, yellow: Material) -> void:
+static func _deck(b: Builder, root: StaticBody3D, from: float, to: float, steel: Material, thin: Material, asphalt: Material, paint: Material) -> void:
 	var mid := (from + to) * 0.5
 	var length := to - from
 	var top := DECK_HEIGHT + DECK_THICKNESS * 0.5
@@ -198,8 +202,6 @@ static func _deck(b: Builder, root: StaticBody3D, from: float, to: float, steel:
 				b.box(paint, Vector3(x, top + 0.19, z + 1.5), Vector3(0.14, 0.02, 3.0))
 		z = z1
 		i += 1
-	for x in [-0.18, 0.18]:
-		b.box(yellow, Vector3(x, top + 0.19, mid), Vector3(0.12, 0.02, length))
 	# Lamp standards, 150 ft apart
 	z = from + 12.0
 	while z < to:
@@ -211,8 +213,26 @@ static func _deck(b: Builder, root: StaticBody3D, from: float, to: float, steel:
 		z += 45.7
 	_collide(root, Vector3(0, (top + bottom) * 0.5, mid), Vector3(CABLE_SPACING, top - bottom, length))
 
-# Concrete pylon and viaduct from the end of the suspended deck to the hill
-static func _approach(b: Builder, root: StaticBody3D, z0: float, dir: float, concrete: Material, asphalt: Material, paint: Material, ground: Callable) -> void:
+# The movable barrier that has separated the two directions since 2015: a
+# chain of 0.3 m wide steel-clad concrete blocks, 0.8 m high.
+static func _median(b: Builder, root: StaticBody3D, from: float, to: float, barrier: Material, yellow: Material) -> void:
+	const PITCH := 1.5
+	var y := DECK_HEIGHT + 1.68
+	var z := from
+	while z < to:
+		# The T-shaped top is what the transfer machine grabs.
+		b.box(barrier, Vector3(0, y + 0.30, z + PITCH * 0.5), Vector3(0.30, 0.60, PITCH - 0.05))
+		b.box(barrier, Vector3(0, y + 0.72, z + PITCH * 0.5), Vector3(0.36, 0.20, PITCH - 0.05))
+		z += PITCH
+	for x in [-0.42, 0.42]:
+		b.box(yellow, Vector3(x, y + 0.02, (from + to) * 0.5), Vector3(0.11, 0.02, to - from))
+	_collide(root, Vector3(0, y + 0.41, (from + to) * 0.5), Vector3(0.36, 0.82, to - from))
+
+# Concrete pylon and viaduct from the end of the suspended deck to the hill,
+# where the road disappears into a tunnel. The real road curves away on the
+# surface; the tunnels stand in for the ones it reaches further on. Returns
+# the z where traffic starts or ends, out of sight inside the tunnel.
+static func _approach(b: Builder, root: StaticBody3D, z0: float, dir: float, concrete: Material, asphalt: Material, paint: Material, ground: Callable) -> float:
 	for side in [-1.0, 1.0]:
 		var x: float = side * (CABLE_SPACING * 0.5)
 		var base: float = maxf(ground.call(Vector3(x, 0, z0)), -8.0) - 3.0
@@ -222,21 +242,26 @@ static func _approach(b: Builder, root: StaticBody3D, z0: float, dir: float, con
 		_collide(root, Vector3(x, (base + top) * 0.5, z0), Vector3(6.4, top - base, 11.0))
 	const BAY := 26.0
 	var deck_y := DECK_HEIGHT + 0.9
-	for i in range(18):
+	var mouth := z0
+	for i in range(34):
 		var za := z0 + dir * i * BAY
 		var zb := za + dir * BAY
 		var g: float = ground.call(Vector3(0, 0, zb))
 		b.box(concrete, Vector3(0, deck_y - 0.6, (za + zb) * 0.5), Vector3(DECK_WIDTH + 6.0, 2.2, BAY + 0.05))
 		b.box(asphalt, Vector3(0, deck_y + 0.68, (za + zb) * 0.5), Vector3(DECK_WIDTH, 0.20, BAY + 0.05))
-		for x in [-6.4, -3.2, 0.0, 3.2, 6.4]:
+		for x in [-6.4, -3.2, 3.2, 6.4]:
 			for k in [0.25, 0.75]:
-				b.box(paint, Vector3(x, deck_y + 0.79, lerpf(za, zb, k)), Vector3(0.14, 0.02, 3.4 if x != 0.0 else BAY * 0.5))
+				b.box(paint, Vector3(x, deck_y + 0.79, lerpf(za, zb, k)), Vector3(0.14, 0.02, 3.4))
 		for side in [-1.0, 1.0]:
 			b.box(concrete, Vector3(side * (DECK_WIDTH * 0.5 + 2.8), deck_y + 1.0, (za + zb) * 0.5), Vector3(0.35, 1.1, BAY + 0.05))
 		_collide(root, Vector3(0, deck_y - 0.3, (za + zb) * 0.5), Vector3(DECK_WIDTH + 6.0, 2.8, BAY))
-		if g > deck_y - 3.0:
+		mouth = zb
+		if ground.call(Vector3(0, 0, zb + dir * BAY)) > deck_y - 0.5:
 			break  # the road has reached the hillside
+		if g > deck_y - 3.0:
+			continue
 		for x in [-8.0, 8.0]:
 			b.box(concrete, Vector3(x, (deck_y + g) * 0.5 - 2.5, zb), Vector3(2.4, deck_y - g + 3.0, 2.0))
 			_collide(root, Vector3(x, (deck_y + g) * 0.5 - 2.5, zb), Vector3(2.4, deck_y - g + 3.0, 2.0))
 		b.box(concrete, Vector3(0, deck_y - 2.6, zb), Vector3(22.0, 2.0, 2.4))
+	return Builder.tunnel(b, root, mouth, dir, deck_y + 0.7, DECK_WIDTH * 0.5 + 0.8, 7.5, 70.0, concrete)

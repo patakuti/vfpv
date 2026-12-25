@@ -23,7 +23,9 @@ const DEPTH: float = 15.0
 const WALLS_TOP: float = 51.0
 const ARCH_HALF: float = 9.5
 const ARCH_TOP: float = 18.0
-const APPROACH: float = 300.0
+const APPROACH: float = 760.0       # length of the road beyond each abutment
+const RAMP: float = 230.0           # part of it that comes down to street level
+const VIADUCT_HALF: float = 230.0   # railway viaducts closing off the view
 
 static func build(root: StaticBody3D, span: float, yaw: float, ground: Callable) -> void:
 	var m := {
@@ -35,10 +37,14 @@ static func build(root: StaticBody3D, span: float, yaw: float, ground: Callable)
 		"gold": Builder.material(Builder.Kind.PAINT, Color(0.90, 0.68, 0.24), {"roughness": 0.3, "metallic": 0.9, "wear": 0.05}),
 		"blue": Builder.material(Builder.Kind.STEEL, Color(0.27, 0.50, 0.66), {"yaw": yaw, "roughness": 0.45, "wear": 0.2, "worn_color": Color(0.25, 0.30, 0.34), "block": Vector2(1.6, 1.4)}),
 		"white": Builder.material(Builder.Kind.PAINT, Color(0.84, 0.85, 0.85), {"yaw": yaw, "roughness": 0.5, "wear": 0.25, "worn_color": Color(0.5, 0.5, 0.48)}),
+		"brick": Builder.material(Builder.Kind.STONE, Color(0.47, 0.33, 0.24), {"yaw": yaw, "roughness": 0.93, "wear": 0.6, "worn_color": Color(0.20, 0.17, 0.15), "block": Vector2(0.23, 0.075)}),
+		"iron": Builder.material(Builder.Kind.PAINT, Color(0.13, 0.15, 0.16), {"yaw": yaw, "roughness": 0.6, "wear": 0.4, "worn_color": Color(0.24, 0.19, 0.15)}),
+		"ballast": Builder.material(Builder.Kind.ASPHALT, Color(0.40, 0.37, 0.33), {"yaw": yaw, "roughness": 0.97, "wear": 0.3}),
 		"red": Builder.material(Builder.Kind.PAINT, Color(0.62, 0.12, 0.10), {"yaw": yaw, "roughness": 0.5, "wear": 0.1}),
 		"asphalt": Builder.material(Builder.Kind.ASPHALT, Color(0.27, 0.27, 0.275), {"yaw": yaw, "roughness": 0.93, "wear": 0.2, "worn_color": Color(0.33, 0.32, 0.31)}),
 	}
 	var b := Builder.new()
+	var roads := []
 	for z in [0.0, span]:
 		_tower(b, root, z, m)
 	_walkways(b, root, span, m)
@@ -47,17 +53,41 @@ static func build(root: StaticBody3D, span: float, yaw: float, ground: Callable)
 		_abutment(b, root, end[0] + end[1] * SIDE_SPAN, m)
 		for side in [-1.0, 1.0]:
 			_chain(b, side * 10.6, end[0], end[1], m)
-		_approach(b, root, end[0] + end[1] * SIDE_SPAN, end[1], m, ground)
+		roads.append(_approach(b, root, end[0] + end[1] * SIDE_SPAN, end[1], m, ground))
 	b.commit(root)
 
-	var y := DECK_HEIGHT + DECK_THICKNESS * 0.5 + 0.22
-	var a := -SIDE_SPAN - 4.0
-	var c := span + SIDE_SPAN + 4.0
+	# One lane each way from viaduct to viaduct. The cars read the height of
+	# the road from a table of 64 values.
+	var a: float = roads[0][-1].z - 24.0
+	var c: float = roads[1][-1].z + 24.0
+	var step := (c - a) / 63.0
+	var heights := PackedFloat32Array()
+	for i in range(64):
+		var z := a + step * i
+		var h := DECK_HEIGHT + DECK_THICKNESS * 0.5 + 0.14
+		if z < roads[0][0].z:
+			h = _road_height(roads[0], z)
+		elif z > roads[1][0].z:
+			h = _road_height(roads[1], z)
+		heights.append(h + 0.05)
+	var origin := root.transform * Vector3(0, 0, a)
+	var dir := root.transform.basis.z
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
+	# Left-hand traffic; +X is west, so northbound (+Z) keeps to +X.
 	Traffic.instantiate(root, Traffic.buffers([
-		[Vector3(-3.2, y, a), Vector3(-3.2, y, c), 8.0, 24.0],
-		[Vector3(3.2, y, c), Vector3(3.2, y, a), 8.0, 28.0]], rng, 0.22), AABB(Vector3(-8, 5, a), Vector3(16, 14, c - a)))
+		[Vector3(2.8, 0, a), Vector3(2.8, 0, c), 9.0, 27.0],
+		[Vector3(-2.8, 0, c), Vector3(-2.8, 0, a), 9.0, 31.0]], rng, 0.20, true), AABB(Vector3(-8, 0, a), Vector3(16, 25, c - a)),
+		Traffic.profiled_material(heights, Vector2(origin.x, origin.z), Vector2(dir.x, dir.z), step))
+
+# points: road surface points (x = 0) in order of distance from the bridge
+static func _road_height(points: Array, z: float) -> float:
+	for i in range(points.size() - 1):
+		var p: Vector3 = points[i]
+		var q: Vector3 = points[i + 1]
+		if (z - p.z) * (z - q.z) <= 0.0:
+			return lerpf(p.y, q.y, (z - p.z) / (q.z - p.z))
+	return points[-1].y
 
 static func _collide(root: StaticBody3D, at: Vector3, size: Vector3, basis: Basis = Basis.IDENTITY) -> void:
 	var shape := BoxShape3D.new()
@@ -342,29 +372,100 @@ static func _abutment(b: Builder, root: StaticBody3D, z: float, m: Dictionary) -
 		for sz in [-1.0, 1.0]:
 			_turret(b, m, sx * W * 0.5, z + sz * D * 0.5, 1.25, 6.9, H + 1.0, 4.6)
 
-# Raised approach road ramping down to street level
-static func _approach(b: Builder, root: StaticBody3D, z0: float, dir: float, m: Dictionary, ground: Callable) -> void:
-	const STEP := 12.0
+# Approach road: ramps down to street level, runs on through the town and
+# passes under a railway viaduct. Returns the road surface points.
+static func _approach(b: Builder, root: StaticBody3D, z0: float, dir: float, m: Dictionary, ground: Callable) -> Array:
+	const STEP := 20.0
+	var n := int(APPROACH / STEP)
+	# Elevation data is bumpy; the road follows a smoothed version of it.
+	var level := PackedFloat32Array()
+	for i in range(n + 1):
+		var highest := 0.6
+		for k in range(-2, 3):
+			for x in [-8.0, 0.0, 8.0]:
+				highest = maxf(highest, ground.call(Vector3(x, 0, z0 + dir * (i + k * 0.5) * STEP)))
+		level.append(highest)
+	for pass_no in range(4):
+		var next := level.duplicate()
+		for i in range(1, n):
+			next[i] = maxf((level[i - 1] + level[i] * 2.0 + level[i + 1]) * 0.25, level[i] - 0.25)
+		level = next
 	var top0 := DECK_HEIGHT + DECK_THICKNESS * 0.5 + 0.14
-	var y0 := top0
-	for i in range(int(APPROACH / STEP)):
-		var za := z0 + dir * i * STEP
-		var zb := za + dir * STEP
-		var g: float = maxf(ground.call(Vector3(0, 0, zb)), 0.5)
-		var y1 := maxf(lerpf(top0, g + 0.4, smoothstep(0.1, 0.75, (i + 1) * STEP / APPROACH)), g + 0.35)
-		var a := Vector3(0, y0, za)
-		var c := Vector3(0, y1, zb)
+	var points := [Vector3(0, top0, z0)]
+	for i in range(1, n + 1):
+		var t := smoothstep(0.0, 1.0, i * STEP / RAMP)
+		points.append(Vector3(0, maxf(lerpf(top0, level[i] + 0.35, t), level[i] + 0.35), z0 + dir * i * STEP))
+	for i in range(n):
+		var a: Vector3 = points[i]
+		var c: Vector3 = points[i + 1]
+		var ga: float = ground.call(a)
+		var gc: float = ground.call(c)
+		var low := minf(ga, gc) - 3.0
 		b.beam(m["asphalt"], a - Vector3(0, 0.1, 0), c - Vector3(0, 0.1, 0), Vector2(11.4, 0.2))
-		var low := minf(g, ground.call(Vector3(0, 0, za))) - 3.0
+		var raised := maxf(a.y - ga, c.y - gc) > 1.6
+		var up := Vector3(0, 0.1, 0)
 		for side in [-1.0, 1.0]:
-			var x0: float = side * 5.7
-			var x1: float = side * 9.6
-			b.quad(m["trim"], Vector3(x0, y0 + 0.1, za), Vector3(x1, y0 + 0.1, za), Vector3(x1, y1 + 0.1, zb), Vector3(x0, y1 + 0.1, zb), Vector3.UP)
-			b.quad(m["trim"], Vector3(x0, y0 + 0.1, za), Vector3(x0, y1 + 0.1, zb), Vector3(x0, y1 - 0.2, zb), Vector3(x0, y0 - 0.2, za), Vector3(-side, 0, 0))
-			b.quad(m["stone"], Vector3(x1, y0 + 1.2, za), Vector3(x1, y1 + 1.2, zb), Vector3(x1, low, zb), Vector3(x1, low, za), Vector3(side, 0, 0))
-			b.quad(m["stone"], Vector3(x1 - side * 0.4, y0 + 1.2, za), Vector3(x1 - side * 0.4, y1 + 1.2, zb), Vector3(x1 - side * 0.4, y1, zb), Vector3(x1 - side * 0.4, y0, za), Vector3(-side, 0, 0))
-			b.quad(m["trim"], Vector3(x1, y0 + 1.2, za), Vector3(x1, y1 + 1.2, zb), Vector3(x1 - side * 0.4, y1 + 1.2, zb), Vector3(x1 - side * 0.4, y0 + 1.2, za), Vector3.UP)
-		b.box(m["white"], (a + c) * 0.5 + Vector3(0, 0.02, 0), Vector3(0.14, 0.03, 3.0), Basis(Vector3.RIGHT, -atan2(y1 - y0, zb - za) if dir > 0.0 else atan2(y1 - y0, za - zb)))
-		var h := maxf(maxf(y0, y1) - low, 0.5)
-		_collide(root, Vector3(0, minf(y0, y1) - h * 0.5 + 0.1, (za + zb) * 0.5), Vector3(19.2, h, STEP))
-		y0 = y1
+			var x0 := Vector3(side * 5.7, 0, 0)
+			var x1 := Vector3(side * 9.6, 0, 0)
+			b.quad(m["trim"], a + x0 + up, a + x1 + up, c + x1 + up, c + x0 + up, Vector3.UP)
+			b.quad(m["trim"], a + x0 + up, c + x0 + up, c + x0 - up * 2.0, a + x0 - up * 2.0, Vector3(-side, 0, 0))
+			var wall := Vector3(0, 1.2 if raised else 0.1, 0)
+			b.quad(m["stone"], a + x1 + wall, c + x1 + wall, Vector3(c.x + x1.x, low, c.z), Vector3(a.x + x1.x, low, a.z), Vector3(side, 0, 0))
+			if raised:
+				var inner := Vector3(side * 9.2, 0, 0)
+				b.quad(m["stone"], a + inner + wall, c + inner + wall, c + inner, a + inner, Vector3(-side, 0, 0))
+				b.quad(m["trim"], a + x1 + wall, c + x1 + wall, c + inner + wall, a + inner + wall, Vector3.UP)
+			if i % 2 == 0:  # street lamps
+				var foot := a + Vector3(side * 8.8, 0.1, dir * 6.0)
+				b.cylinder(m["iron"], foot, foot + Vector3(0, 5.2, 0), 0.10, 0.06, 6)
+				b.cylinder(m["white"], foot + Vector3(0, 5.2, 0), foot + Vector3(0, 5.8, 0), 0.22, 0.28, 6)
+				b.cylinder(m["iron"], foot + Vector3(0, 5.8, 0), foot + Vector3(0, 6.1, 0), 0.32, 0.04, 6)
+		for k in range(3):
+			var p := a.lerp(c, (k + 0.3) / 3.0)
+			var q := a.lerp(c, (k + 0.7) / 3.0)
+			b.beam(m["white"], p + Vector3(0, 0.02, 0), q + Vector3(0, 0.02, 0), Vector2(0.14, 0.03))
+		var h := maxf(maxf(a.y, c.y) - low, 0.5)
+		_collide(root, Vector3(0, minf(a.y, c.y) - h * 0.5 + 0.1, (a.z + c.z) * 0.5), Vector3(19.2, h, STEP))
+	_viaduct(b, root, points[-1], dir, m, ground)
+	return points
+
+# A long brick railway viaduct across the road, which vanishes into its arch.
+static func _viaduct(b: Builder, root: StaticBody3D, at: Vector3, dir: float, m: Dictionary, ground: Callable) -> void:
+	const H := 10.5
+	const D := 22.0
+	const PIER := 11.0
+	var road := at.y
+	var top := road + H
+	var zf := at.z
+	var zm := zf + dir * D * 0.5
+	Builder.tunnel(b, root, zf - dir * 0.2, dir, road, 10.6, 7.0, D, m["brick"])
+	for side in [-1.0, 1.0]:
+		var x: float = side * 12.0
+		while absf(x) < VIADUCT_HALF:
+			var c: float = x + side * PIER * 0.5
+			var base: float = ground.call(Vector3(c, 0, zm)) - 4.0
+			b.box(m["brick"], Vector3(c, (top + base) * 0.5, zm), Vector3(PIER, top - base, D))
+			_collide(root, Vector3(c, (top + base) * 0.5, zm), Vector3(PIER, top - base, D))
+			# Bricked-up and shuttered arches, as under every London viaduct
+			for face in [-1.0, 1.0]:
+				var z: float = zm + face * (D * 0.5 + 0.04)
+				var floor_y: float = maxf(ground.call(Vector3(c, 0, z + face * 2.0)), 0.5)
+				b.box(m["iron"], Vector3(c, floor_y + 2.2, z), Vector3(7.0, 4.4, 0.12))
+				for k in range(8):
+					var a0 := PI * k / 8.0
+					var a1 := PI * (k + 1) / 8.0
+					var p0 := Vector3(c - cos(a0) * 3.5, floor_y + 4.4 + sin(a0) * 2.4, z + face * 0.06)
+					var p1 := Vector3(c - cos(a1) * 3.5, floor_y + 4.4 + sin(a1) * 2.4, z + face * 0.06)
+					b.quad(m["iron"], p0, p1, Vector3(c, floor_y + 4.4, z + face * 0.06), Vector3(c, floor_y + 4.4, z + face * 0.06), Vector3(0, 0, face))
+					b.beam(m["stone"], p0, p1, Vector2(0.35, 0.5), Vector3(0, 0, face))
+				b.box(m["brick"], Vector3(c + side * PIER * 0.5, (top + base) * 0.5, z + face * 0.25), Vector3(1.3, top - base, 0.7))
+			x += side * PIER
+	for face in [-1.0, 1.0]:
+		b.box(m["stone"], Vector3(0, top + 0.1, zm + face * D * 0.5), Vector3(VIADUCT_HALF * 2.0, 0.5, 0.9))
+		b.box(m["brick"], Vector3(0, top + 0.9, zm + face * D * 0.5), Vector3(VIADUCT_HALF * 2.0, 1.3, 0.5))
+	b.box(m["brick"], Vector3(0, road + 8.6, zm), Vector3(26.0, 3.6, D))
+	b.box(m["ballast"], Vector3(0, top - 0.1, zm), Vector3(VIADUCT_HALF * 2.0, 0.5, D - 0.6))
+	for track in [-5.2, 5.2]:
+		for rail in [-0.72, 0.72]:
+			b.box(m["iron"], Vector3(0, top + 0.28, zm + track + rail), Vector3(VIADUCT_HALF * 2.0, 0.16, 0.08))
+	_collide(root, Vector3(0, top, zm), Vector3(VIADUCT_HALF * 2.0, 1.6, D))

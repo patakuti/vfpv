@@ -15,7 +15,12 @@ func setup(p_player: CharacterBody3D) -> void:
 	player = p_player
 	_bgm = get_node_or_null("/root/Main/BGM")
 
-func _process(_delta: float) -> void:
+var _shake_time: float = 0.0
+var _shake_duration: float = 1.0
+var _shake_intensity: float = 0.0
+
+func _process(delta: float) -> void:
+	_update_shake(delta)
 	if not player:
 		return
 
@@ -51,11 +56,17 @@ func flash() -> void:
 	tween.tween_property(flash_rect, "color:a", 0.0, 0.4)
 	tween.tween_callback(func(): flash_rect.visible = false)
 
-func shake(camera: Camera3D, duration: float = 0.5, intensity: float = 0.3) -> void:
-	var tween := create_tween()
-	var original_offset: float = camera.h_offset
-	for i in range(10):
-		var t: float = duration / 10.0
-		var offset: float = randf_range(-intensity, intensity)
-		tween.tween_property(camera, "h_offset", offset, t)
-	tween.tween_property(camera, "h_offset", original_offset, 0.05)
+# Rattles the view by turning the cameras, fading out over `duration`. The
+# amplitude (radians) is never stored in the cameras, so overlapping shakes
+# can't leave them displaced.
+func shake(duration: float = 0.5, intensity: float = 0.040) -> void:
+	_shake_time = duration
+	_shake_duration = duration
+	_shake_intensity = intensity
+
+func _update_shake(delta: float) -> void:
+	if _shake_time <= 0.0:
+		return
+	_shake_time -= delta
+	var amount := _shake_intensity * clampf(_shake_time / _shake_duration, 0.0, 1.0)
+	player.set_view_shake(Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * amount)

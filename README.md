@@ -151,7 +151,7 @@ Switch with `:stage <name>` on PC / Web, or from the Settings screen on Android.
 - **Terrain** — Endless procedural landscape with 3 biomes (canyon, mountain, plains), rivers and lakes, forests, grass and distant mountain ranges, streamed around the player with level of detail
 - **City** — Endless downtown: glass and stone towers up to ~175m, brick mid-rises with narrow alleys, buildings with gates to fly through, skybridges, streets with moving traffic, trees and parks
 - **Canyon** — Maze of stepped sandstone gorges up to ~170m deep with layered rock, rubble, a river and desert plants
-- **Tube** — Infinite enclosed circular tunnel (diameter 40m) with coaster-style curves; colored ring markers and white spine line make curvature readable; up to 5 rival aircraft fly ahead slightly slower than the player
+- **Tube** — Infinite enclosed circular tunnel (diameter 40m) with coaster-style curves; colored ring markers and white spine line make curvature readable; up to 12 rival craft of 7 types race around you, some in formation, some overtaking
 - **Real-world stages** (`fuji` / `miyajima` / `goldengate` / `towerbridge`) — Download real elevation data at runtime (network required) and build the terrain to fly around. Data: GSI for Japan, AWS Terrain Tiles overseas.
   - Landmarks: the Itsukushima Shrine Otorii (Miyajima), Golden Gate Bridge and Tower Bridge at their real coordinates and published dimensions; unpublished details are estimated. The shrine halls and pagoda are simplified and placed approximately
   - Miyajima / Golden Gate / Tower Bridge: smooth shorelines, a sea with waves and surf, regional vegetation and real surrounding landscape. The towns are invented, not copies of the real buildings
@@ -210,7 +210,8 @@ scripts/
   canyon_manager.gd    # Canyon stage: landscape on top of terrain_manager.gd
   structure_builder.gd # Merged meshes and weathered materials for landmarks
   torii_model.gd, shrine_model.gd, golden_gate_model.gd, tower_bridge_model.gd
-  tube_manager.gd      # Tube stage: procedural tunnel + rival aircraft
+  tube_manager.gd      # Tube stage: procedural tunnel, rival behavior
+  rival_models.gd      # Tube stage: the rival craft
   real_terrain_manager.gd  # Real-world stages: elevation download, terrain, landmarks, water
   solar_position.gd    # Sun position calculation (NOAA formulas)
   hud.gd               # HUD display
@@ -226,6 +227,7 @@ shaders/
   motion_blur.gdshader
   chromatic_aberration.gdshader
   speed_lines.gdshader
+  rival.gdshader            # Rival craft paint, lit by the tunnel
   rival_trail.gdshader
   tube_wall.gdshader
   prop_blur.gdshader

@@ -89,7 +89,7 @@ func _fill_block(out: Dictionary, detail: Dictionary, boxes: Array, id: Vector2i
 	var tall := _height_factor(id)
 	var roll := rng.randf()
 	if roll < 0.13:
-		_arch_building(out, detail, boxes, mid, Vector2(area.x * 0.86, 26.0), lerpf(62.0, 120.0, rng.randf()), rng)
+		_arch_building(out, detail, boxes, mid, Vector2(area.x * 0.86, 24.0), lerpf(62.0, 120.0, rng.randf()), rng)
 		return
 	if roll < 0.13 + tall * 0.42:
 		# One or two towers standing in a plaza
@@ -203,30 +203,98 @@ func _midrise(out: Dictionary, detail: Dictionary, boxes: Array, c: Vector2, foo
 		if rng.randf() < 0.5:
 			_push(detail, "box", c + Vector2(foot.x * 0.42, front * (foot.y * 0.5 + 0.7)), 4.6, Vector3(0.25, 4.2, 1.1), [Color(0.45, 0.06, 0.04), Color(0.05, 0.20, 0.36), Color(0.48, 0.33, 0.05)][rng.randi() % 3], Lib.Style.PLAIN, rnd)
 
-# A slab with a rectangular gate to fly through (along the short axis).
+# Buildings to fly through, along the short axis of the block. Three types,
+# after buildings that exist: a monumental office arch open down to the
+# street, twin towers joined at the top, and a slab with a tall opening
+# partway up. Openings are lined with panels, never with windows.
 func _arch_building(out: Dictionary, detail: Dictionary, boxes: Array, c: Vector2, foot: Vector2, h: float, rng: RandomNumberGenerator) -> void:
 	var rnd := rng.randf()
-	var glassy := rng.randf() < 0.6
-	var color: Color = TINTS[rng.randi() % TINTS.size()] if glassy else STONES[rng.randi() % STONES.size()]
-	var style := Lib.Style.GLASS if glassy else Lib.Style.CONCRETE
-	var gate := foot.x * rng.randf_range(0.34, 0.44)
-	var from := rng.randf_range(12.0, 24.0)
-	var to := from + rng.randf_range(20.0, 28.0)
-	var leg := (foot.x - gate) * 0.5
-	_add_box(out, boxes, c, 0.0, Vector3(foot.x, from, foot.y), color, style, rnd, 4.0, true)
-	for side in [-1.0, 1.0]:
-		_add_box(out, boxes, c + Vector2(side * (gate + leg) * 0.5, 0), from, Vector3(leg, to - from, foot.y), color, style, rnd, 4.0)
-	_add_box(out, boxes, c, to, Vector3(foot.x, h - to, foot.y), color, style, rnd, 4.0)
-	# Portal frame around the opening
-	var frame := Color(0.50, 0.50, 0.49)
-	for face in [-1.0, 1.0]:
-		var z: float = face * foot.y * 0.5
-		_push(out, "box", c + Vector2(0, z), to - 0.2, Vector3(gate + 2.4, 1.4, 1.0), frame, Lib.Style.PLAIN, rnd)
-		_push(out, "box", c + Vector2(0, z), from - 1.0, Vector3(gate + 2.4, 1.2, 1.0), frame, Lib.Style.PLAIN, rnd)
+	var tint: Color = TINTS[rng.randi() % TINTS.size()]
+	var stone: Color = STONES[rng.randi() % STONES.size()]
+	var panel := Color(0.40, 0.40, 0.39)
+	var kind := rng.randf()
+	const BAY := 1.5  # pane width and storey height of glass facades: pieces
+	const FLOOR := 4.0  # that are multiples of both line up with each other
+	if kind < 0.42:
+		# Office arch: two legs and a deep crossbeam of equal thickness
+		var leg := 15.0
+		var gate := 27.0
+		var width := gate + leg * 2.0
+		h = clampf(snappedf(h, FLOOR), 64.0, 92.0)
+		var beam := 16.0
 		for side in [-1.0, 1.0]:
-			_push(out, "box", c + Vector2(side * (gate * 0.5 + 0.6), z), from, Vector3(1.2, to - from, 1.0), frame, Lib.Style.PLAIN, rnd)
-	_roof_clutter(detail, c, h, foot, rng)
-	_beacon(detail, c + foot * 0.4, h)
+			_add_box(out, boxes, c + Vector2(side * (gate + leg) * 0.5, 0), 0.0, Vector3(leg, h - beam, foot.y), tint, Lib.Style.GLASS, rnd, FLOOR)
+		_add_box(out, boxes, c, h - beam, Vector3(width, beam, foot.y), tint, Lib.Style.GLASS, rnd, FLOOR)
+		_line_opening(out, c, gate, foot.y, 0.0, h - beam, panel, rnd, false)
+		# White stone frame around the outline, chamfered into the opening
+		for face in [-1.0, 1.0]:
+			var z: float = face * (foot.y * 0.5 + 0.35)
+			_push(out, "box", c + Vector2(0, z), h - 1.6, Vector3(width + 1.6, 2.8, 1.3), panel * 1.35, Lib.Style.PLAIN, rnd)
+			for side in [-1.0, 1.0]:
+				_push(out, "box", c + Vector2(side * width * 0.5, z), 0.0, Vector3(1.6, h, 1.3), panel * 1.35, Lib.Style.PLAIN, rnd)
+		_push(detail, "box", c, 0.0, Vector3(gate - 6.0, 0.35, foot.y + 8.0), panel, Lib.Style.PLAIN, rnd)
+	elif kind < 0.72:
+		# Twin towers carrying a sky lobby between them
+		var tower := 21.0
+		var gate := 21.0
+		h = snappedf(clampf(h * 1.15, 84.0, 140.0), FLOOR)
+		var lobby := 20.0
+		for side in [-1.0, 1.0]:
+			var at := c + Vector2(side * (gate + tower) * 0.5, 0)
+			_add_box(out, boxes, at, 0.0, Vector3(tower, h, foot.y), tint, Lib.Style.GLASS, rnd, FLOOR)
+			_push(out, "box", at, h, Vector3(tower - 3.0, 3.0, foot.y - 3.0), stone * 0.8, Lib.Style.PLAIN, rnd)
+			_push(out, "box", at + Vector2(-side * tower * 0.5, 0), 0.0, Vector3(0.5, h - lobby, foot.y + 0.3), panel, Lib.Style.PLAIN, rnd)
+			# Lift shafts running up beside the gap
+			_push(out, "box", at + Vector2(-side * (tower * 0.5 + 0.8), foot.y * 0.22), 0.0, Vector3(2.0, h - lobby, 3.2), tint * 0.7, Lib.Style.GLASS, 0.3, FLOOR)
+		_add_box(out, boxes, c, h - lobby, Vector3(gate, lobby - 4.0, foot.y), tint * 1.15, Lib.Style.GLASS, rnd, FLOOR)
+		_push(out, "box", c, h - lobby - 1.2, Vector3(gate, 1.3, foot.y + 0.6), panel, Lib.Style.PLAIN, rnd)
+		for face in [-1.0, 1.0]:  # raking struts under the lobby
+			for side in [-1.0, 1.0]:
+				for k in range(5):
+					_push(out, "box", c + Vector2(side * (gate * 0.5 - 1.0 - k * 1.7), face * foot.y * 0.42), h - lobby - 7.8 + k * 1.4, Vector3(1.9, 1.7, 0.6), panel, Lib.Style.PLAIN, rnd)
+		if rng.randf() < 0.5:  # escalator tubes crossing the gap
+			_add_box(out, boxes, c + Vector2(0, -foot.y * 0.2), h - lobby - 22.0, Vector3(gate, 3.2, 3.2), tint, Lib.Style.GLASS, 0.6, 3.2)
+	else:
+		# Residential slab with a sky terrace cut through it
+		var leg := 18.0
+		var gate := 24.0
+		var width := gate + leg * 2.0
+		var from := 5.0 * FLOOR
+		var to := from + 7.0 * FLOOR
+		h = maxf(snappedf(h, FLOOR), to + 6.0 * FLOOR)
+		var style := Lib.Style.CONCRETE
+		_add_box(out, boxes, c, 0.0, Vector3(width, from, foot.y), stone, style, rnd, FLOOR)
+		for side in [-1.0, 1.0]:
+			_add_box(out, boxes, c + Vector2(side * (gate + leg) * 0.5, 0), from, Vector3(leg, to - from, foot.y), stone, style, rnd, FLOOR)
+		_add_box(out, boxes, c, to, Vector3(width, h - to, foot.y), stone, style, rnd, FLOOR)
+		_line_opening(out, c, gate, foot.y, from, to, stone * 1.25, rnd, true)
+		# Terrace garden: hedges, planters and a glass parapet
+		for face in [-1.0, 1.0]:
+			_push(out, "box", c + Vector2(0, face * (foot.y * 0.5 - 0.4)), from + 0.4, Vector3(gate - 1.2, 1.2, 0.12), Color(0.30, 0.38, 0.40), Lib.Style.PLAIN, rnd)
+		for side in [-1.0, 1.0]:
+			_push(detail, "box", c + Vector2(side * (gate * 0.5 - 1.6), 0), from + 0.4, Vector3(1.8, 0.7, foot.y - 5.0), stone * 0.8, Lib.Style.PLAIN, rnd)
+			_push(detail, "box", c + Vector2(side * (gate * 0.5 - 1.6), 0), from + 1.1, Vector3(1.5, 1.0, foot.y - 5.4), Color(0.045, 0.095, 0.030), Lib.Style.PLAIN, rnd)
+		# Balcony stacks relieve the facade
+		for face in [-1.0, 1.0]:
+			for side in [-1.0, 1.0]:
+				var y := FLOOR
+				while y < h - 1.0:
+					_push(detail, "box", c + Vector2(side * (gate + leg) * 0.5, face * (foot.y * 0.5 + 0.6)), y, Vector3(6.6, 1.1, 1.3), stone * 1.2, Lib.Style.PLAIN, rnd)
+					y += FLOOR
+	_roof_clutter(detail, c + Vector2(foot.x * 0.25, 0), h, Vector2(16.0, foot.y), rng)
+	_beacon(detail, c + Vector2(foot.x * 0.3, foot.y * 0.4), h)
+
+# Smooth cladding on the sides, ceiling and (optionally) floor of an opening,
+# with lit strips in the ceiling
+func _line_opening(out: Dictionary, c: Vector2, gate: float, depth: float, from: float, to: float, color: Color, rnd: float, with_floor: bool) -> void:
+	const T := 0.4
+	for side in [-1.0, 1.0]:
+		_push(out, "box", c + Vector2(side * (gate * 0.5 - T * 0.5), 0), from, Vector3(T, to - from, depth + 0.7), color, Lib.Style.PLAIN, rnd)
+	_push(out, "box", c, to - T, Vector3(gate, T, depth + 0.7), color, Lib.Style.PLAIN, rnd)
+	if with_floor:
+		_push(out, "box", c, from, Vector3(gate, T, depth + 0.7), color * 0.8, Lib.Style.PLAIN, rnd)
+	for k in range(3):
+		_push(out, "box", c + Vector2((k - 1) * gate * 0.28, 0), to - T - 0.08, Vector3(0.5, 0.1, depth * 0.8), Color(1.0, 0.95, 0.82), Lib.Style.PLAIN, rnd)
 
 func _skybridge(out: Dictionary, boxes: Array, a: Vector2, b: Vector2, y: float) -> void:
 	var length := b.x - a.x

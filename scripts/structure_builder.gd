@@ -112,6 +112,52 @@ func cylinder(mat: Material, a: Vector3, b: Vector3, r0: float, r1: float = -1.0
 	var axis := (b - a).normalized()
 	loft(mat, [ring(a, axis, r0, sides), ring(b, axis, r0 if r1 < 0.0 else r1, sides)], caps)
 
+# A tunnel mouth across a road that runs along Z: portal at z, going on in
+# direction dir under a concrete roof `cover` meters long. The inside ends in
+# a black wall after a few meters. Returns the z behind that wall.
+static func tunnel(b: RefCounted, root: StaticBody3D, z: float, dir: float, road: float, half: float, height: float, cover: float, concrete: Material) -> float:
+	const WALL := 1.4
+	const DEPTH := 16.0
+	const FOOT := 14.0
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.albedo_color = Color(0.006, 0.006, 0.007)
+	dark.disable_fog = true
+	var mid := z + dir * cover * 0.5
+	var top := road + height
+	for side in [-1.0, 1.0]:
+		b.box(concrete, Vector3(side * (half + WALL * 0.5), (top + road - FOOT) * 0.5, mid), Vector3(WALL, top - road + FOOT, cover))
+		# Wing walls holding back the slope
+		for k in range(4):
+			var h: float = (height + 1.6) * (1.0 - k * 0.22)
+			b.box(concrete, Vector3(side * (half + WALL + 1.6 + k * 3.2), road + h * 0.5 - FOOT * 0.5, z + dir * 0.8), Vector3(3.2, h + FOOT, 1.6))
+		# Lamps along the walls
+		for k in range(3):
+			b.box(dark, Vector3(side * (half - 0.05), top - 1.6, z + dir * (3.0 + k * 4.5)), Vector3(0.2, 0.3, 1.8))
+	b.box(concrete, Vector3(0, top + 0.6, mid), Vector3(half * 2.0 + WALL * 2.0, 1.2, cover))
+	b.box(concrete, Vector3(0, top + 0.9, z + dir * 0.6), Vector3(half * 2.0 + WALL * 2.0 + 0.8, 2.4, 1.6))
+	b.box(dark, Vector3(0, road + height * 0.5, z + dir * DEPTH), Vector3(half * 2.0, height, 0.3))
+	# The rest of the lining darkens toward the back in steps.
+	for k in range(4):
+		var shade := StandardMaterial3D.new()
+		shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shade.albedo_color = Color(0.0, 0.0, 0.0, 0.30 + k * 0.12)
+		shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var at: float = z + dir * (3.0 + k * 3.2)
+		b.quad(shade, Vector3(-half, road, at), Vector3(half, road, at), Vector3(half, top, at), Vector3(-half, top, at), Vector3(0, 0, -dir))
+	for shape in [
+			[Vector3(-half - WALL * 0.5, (top + road - FOOT) * 0.5, mid), Vector3(WALL, top - road + FOOT, cover)],
+			[Vector3(half + WALL * 0.5, (top + road - FOOT) * 0.5, mid), Vector3(WALL, top - road + FOOT, cover)],
+			[Vector3(0, top + 1.0, mid), Vector3(half * 2.0 + WALL * 2.0, 2.0, cover)],
+			[Vector3(0, road + height * 0.5, z + dir * (DEPTH + 1.0)), Vector3(half * 2.0, height, 2.0)]]:
+		var box := BoxShape3D.new()
+		box.size = shape[1]
+		var col := CollisionShape3D.new()
+		col.shape = box
+		col.position = shape[0]
+		root.add_child(col)
+	return z + dir * (DEPTH + 8.0)
+
 func commit(parent: Node3D) -> void:
 	for mat in _tools:
 		var st: SurfaceTool = _tools[mat]

@@ -39,7 +39,7 @@ static func buffers(lanes: Array, rng: RandomNumberGenerator, bus_share: float =
 				(i + rng.randf_range(0.0, 0.65)) / count, length, lane[2], 2.0 if endless else 0.0]))
 	return out
 
-static func instantiate(parent: Node3D, data: Dictionary, bounds: AABB) -> void:
+static func instantiate(parent: Node3D, data: Dictionary, bounds: AABB, mat: Material = null) -> void:
 	for kind in data:
 		var buf: PackedFloat32Array = data[kind]
 		var mm := MultiMesh.new()
@@ -51,9 +51,19 @@ static func instantiate(parent: Node3D, data: Dictionary, bounds: AABB) -> void:
 		mm.buffer = buf
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		mi.material_override = material()
+		mi.material_override = mat if mat else material()
 		mi.custom_aabb = bounds
 		parent.add_child(mi)
+
+# A material of its own for cars on a road that rises and falls: heights[i] =
+# road height at origin + dir * step * i (world xz, 64 values).
+static func profiled_material(heights: PackedFloat32Array, origin: Vector2, dir: Vector2, step: float) -> ShaderMaterial:
+	var m := material().duplicate() as ShaderMaterial
+	m.set_shader_parameter("profile", heights)
+	m.set_shader_parameter("profile_origin", origin)
+	m.set_shader_parameter("profile_dir", dir)
+	m.set_shader_parameter("profile_step", step)
+	return m
 
 # Call once on the main thread before using workers for buffers().
 static func warm_up() -> void:
