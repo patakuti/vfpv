@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode specular_schlick_ggx;
 #include "res://shaders/albedo.gdshaderinc"
+#include "res://shaders/aerial_haze.gdshaderinc"
 #include "res://shaders/ground_common.gdshaderinc"
 
 // Mt. Fuji and its surroundings, colored by real elevation. Lighting detail
@@ -90,7 +91,9 @@ void fragment() {
 		n = detail_bump(p, n, 0.60, rough * 0.5 * (1.0 - dist / 60.0));
 	}
 
-	ALBEDO = to_albedo(col);
+	vec3 air = air_transmittance(dist);
+	ALBEDO = to_albedo(col * air);
+	EMISSION = to_albedo(air_light * (1.0 - air));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n), 0.0)).xyz);
 	ROUGHNESS = mix(mix(0.95, 0.60, snow), 0.12, water);
 	SPECULAR = mix(mix(0.12, 0.35, snow), 0.5, water);

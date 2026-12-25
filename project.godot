@@ -38,3 +38,14 @@ sensors/enable_accelerometer=true
 
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+
+[shader_globals]
+
+air_scatter={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+air_light={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}

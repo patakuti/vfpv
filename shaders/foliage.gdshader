@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 #include "res://shaders/albedo.gdshaderinc"
+#include "res://shaders/aerial_haze.gdshaderinc"
 
 // Trees, impostors and grass. Mesh data (scripts/scatter_library.gd):
 //   COLOR = baked occlusion/tint * instance color
@@ -53,7 +54,10 @@ void fragment() {
 		// Bark ignores the instance color, which tints the leaves.
 		col = mix(vec3(0.115, 0.080, 0.058), vec3(0.50, 0.47, 0.42), UV.y) * UV.x;
 	}
+	vec3 air = air_transmittance(length(VERTEX));
+	col *= air;
 	ALBEDO = to_albedo(col);
+	EMISSION = to_albedo(air_light * (1.0 - air));
 	// Use the authored (rounded) normal on both faces of a card.
 	NORMAL = normalize(lit_normal);
 	ROUGHNESS = 0.9;

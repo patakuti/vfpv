@@ -1,4 +1,4 @@
-// Converts a linear color for assignment to ALBEDO.
+// Converts a linear color for assignment to ALBEDO or EMISSION.
 //
 // Measured on Godot 4.6.1: the Compatibility renderer applies sRGB-to-linear
 // to whatever a spatial shader writes to ALBEDO (lit and unshaded alike),
