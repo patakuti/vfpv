@@ -19,12 +19,13 @@ func _ready() -> void:
 	_scatter = ScatterField.new()
 	_scatter.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_scatter)
+	$RealTerrainManager.scenery_leaving.connect(_scatter.stop)
 
 	var player = $Player
 	var vi_input = $Player/ViInput
 	var hud = $HUD
 	hud.setup(player, vi_input)
-	$Player/LowAltitudeParticles.water_providers = [$TerrainManager, $RealTerrainManager] as Array[Node]
+	$Player/LowAltitudeParticles.water_providers = [$TerrainManager, $CanyonManager, $RealTerrainManager] as Array[Node]
 	var post_process = $PostProcess
 	post_process.setup(player)
 	player.post_process = post_process
@@ -50,14 +51,14 @@ func set_quality(level: String) -> void:
 	if level not in ["low", "mid", "high", "auto"]:
 		return
 	_env.set_quality(level)
-	$CityManager.set_quality(level)
-	$CanyonManager.set_quality(level)
 	$TubeManager.set_quality(level)
 	$RealTerrainManager.set_quality(level)
 
 # Resolved quality level for the realistic stages (see stage_environment.gd).
 func _on_level_changed(level: String) -> void:
 	$TerrainManager.set_quality(level)
+	$CanyonManager.set_quality(level)
+	$CityManager.set_quality(level)
 	$RealTerrainManager.set_scenery_level(level)
 	_scatter.set_quality(level)
 
@@ -90,15 +91,20 @@ func switch_stage(stage_name: String) -> void:
 			canyon.deactivate()
 			tube.deactivate()
 			real.deactivate()
-			city.activate(player)
+			var sky: Dictionary = _env.sky_colors()
+			city.activate(player, sky["top"], sky["horizon"])
+			player.set_spawn(city.spawn_position(), Vector3.ZERO)
+			_scatter.start(city, player, _env.level())
 		"canyon":
 			terrain.deactivate()
 			city.deactivate()
 			tube.deactivate()
 			real.deactivate()
-			canyon.activate(player)
-			var safe_pos: Vector3 = canyon.find_safe_spawn()
-			player.set_spawn(safe_pos, Vector3.ZERO)
+			canyon.setup(player)
+			canyon.set_sun_direction(_env.sun_direction())
+			var spawn: Array = canyon.find_canyon_spawn()
+			player.set_spawn(spawn[0], spawn[1])
+			_scatter.start(canyon, player, _env.level(), true)
 		"tube":
 			terrain.deactivate()
 			city.deactivate()
@@ -136,8 +142,13 @@ func _on_real_terrain_ready(location_id: String) -> void:
 
 	var scenery = real.scenery()
 	if scenery:
-		scenery.set_sun(_env.sun_direction())
-		_scatter.start(scenery, player, _env.level())
+		var coastal: bool = loc["scenery"] == "coast"
+		if coastal:
+			var sky: Dictionary = _env.sky_colors()
+			scenery.set_sun(_env.sun_direction(), $DirectionalLight3D.light_color, sky["top"], sky["horizon"])
+		else:
+			scenery.set_sun(_env.sun_direction())
+		_scatter.start(scenery, player, _env.level(), coastal)
 
 	player.altitude_control_scale = loc.get("altitude_control_scale", 1.0)
 	player.set_spawn(real.get_spawn_position(), real.get_spawn_rotation())

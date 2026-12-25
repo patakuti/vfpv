@@ -41,6 +41,7 @@ static func normal_map() -> Texture2D:
 #   (0,0) fir branch, stem along +u    (0,1) whole fir (far impostor)
 #   (1,0) leaf cluster                 (1,1) whole broadleaf tree
 #   (2,0) larch branch                 (2,1) whole larch
+#   (3,0) pine needle tufts            (3,1) whole pine
 static func foliage_atlas() -> Texture2D:
 	if _atlas:
 		return _atlas
@@ -54,6 +55,8 @@ static func foliage_atlas() -> Texture2D:
 	_paint_conifer(img, rng, Rect2i(0, 256, 256, 256), 66.0, 1.0)
 	_paint_conifer(img, rng, Rect2i(512, 256, 256, 256), 84.0, 0.55)
 	_paint_broadleaf(img, rng)
+	_paint_pine_tufts(img, rng)
+	_paint_pine(img, rng)
 	img.generate_mipmaps()
 	_atlas = ImageTexture.create_from_image(img)
 	return _atlas
@@ -137,3 +140,28 @@ static func _paint_broadleaf(img: Image, rng: RandomNumberGenerator) -> void:
 		var p := Vector2(b.x, b.y) + Vector2(cos(a), sin(a)) * sqrt(rng.randf()) * b.z
 		var lit := clampf((430.0 - p.y) / 160.0, 0.0, 1.0)
 		_stamp(img, cell, p, rng.randf_range(6.0, 10.0), rng.randf_range(4.0, 6.0), rng.randf() * TAU, lerpf(0.42, 0.98, lit) * rng.randf_range(0.8, 1.05))
+
+# Radiating needle bundles, seen from above a branch pad.
+static func _paint_pine_tufts(img: Image, rng: RandomNumberGenerator) -> void:
+	var cell := Rect2i(768, 0, 256, 256)
+	for i in range(74):
+		var a := rng.randf() * TAU
+		var c := Vector2(896, 128) + Vector2(cos(a), sin(a) * 0.8) * sqrt(rng.randf()) * 92.0
+		var lum := lerpf(0.45, 1.0, i / 74.0)
+		for k in range(15):
+			var na := TAU * k / 15.0 + rng.randf_range(-0.2, 0.2)
+			_stamp(img, cell, c + Vector2(cos(na), sin(na)) * 9.0, 11.0, 1.6, na, lum * rng.randf_range(0.8, 1.0))
+
+# Red/black pine silhouette: a bent bare trunk under flat, separate pads.
+static func _paint_pine(img: Image, rng: RandomNumberGenerator) -> void:
+	var cell := Rect2i(768, 256, 256, 256)
+	for y in range(300, 507, 2):
+		var t := (y - 300) / 207.0
+		_stamp(img, cell, Vector2(896.0 + sin(t * 3.0) * 12.0, y), 3.0, lerpf(2.0, 5.0, t), PI * 0.5, 0.38)
+	for pad in [Vector3(896, 292, 40), Vector3(860, 318, 44), Vector3(938, 326, 46), Vector3(884, 348, 62), Vector3(832, 372, 36), Vector3(952, 378, 42)]:
+		for i in range(130):
+			var a := rng.randf() * TAU
+			var r := sqrt(rng.randf())
+			var p := Vector2(pad.x + cos(a) * r * pad.z, pad.y + sin(a) * r * pad.z * 0.36)
+			var lum := lerpf(0.95, 0.45, clampf((p.y - pad.y) / (pad.z * 0.36) * 0.5 + 0.5, 0.0, 1.0))
+			_stamp(img, cell, p, 7.0, 2.6, rng.randf_range(-0.9, 0.9) - PI * 0.5, lum * rng.randf_range(0.8, 1.05))

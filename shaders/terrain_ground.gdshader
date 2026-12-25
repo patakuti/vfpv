@@ -9,6 +9,8 @@ uniform float water_level = 0.0;
 uniform float snow_line = 150.0;
 // Beyond the scattered trees the ground itself takes the canopy's color.
 uniform float tree_distance = 900.0;
+// 1 = canyon stage: rock formations by height, desert varnish, scrub floor
+uniform float formations = 0.0;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -63,6 +65,35 @@ void fragment() {
 	float bands = gnoise(vec2(layer, 0.37)) * 0.7 + gnoise(vec2(layer * 3.7, 0.11)) * 0.3;
 	vec3 strata = mix(vec3(0.27, 0.085, 0.04), vec3(0.60, 0.33, 0.17), smoothstep(0.34, 0.66, bands));
 	strata *= 0.65 + cliff * 0.7;
+	if (formations > 0.0) {
+		// Each formation keeps its own color over tens of meters, with thin
+		// beds inside it; bed thickness varies with the noise.
+		float y = p.y + (macro - 0.5) * 16.0 + (mid - 0.5) * 2.0;
+		vec3 shale = vec3(0.180, 0.082, 0.064);
+		vec3 red = vec3(0.420, 0.150, 0.070);
+		vec3 salmon = vec3(0.560, 0.270, 0.145);
+		vec3 cream = vec3(0.640, 0.480, 0.320);
+		vec3 body = mix(shale, red, smoothstep(14.0, 24.0, y));
+		body = mix(body, salmon, smoothstep(58.0, 66.0, y));
+		body = mix(body, red * 1.12, smoothstep(88.0, 92.0, y));
+		body = mix(body, cream, smoothstep(112.0, 122.0, y));
+		float bed = gnoise(vec2(y * 0.037, 0.23)) * 0.55 + gnoise(vec2(y * 0.19, 0.61)) * 0.45;
+		body *= 0.62 + smoothstep(0.30, 0.70, bed) * 0.62;
+		body = mix(body, cream * 0.9, smoothstep(0.66, 0.72, gnoise(vec2(y * 0.071, 0.83))) * 0.55);
+		// Cracks between beds up close
+		body *= 1.0 - 0.45 * near * smoothstep(0.62, 0.72, gnoise(vec2(p.y * 0.9, macro * 3.0 + mid * 0.3)));
+		body *= 0.62 + cliff * 0.76;
+		// Dark varnish running down from the ledges
+		vec2 face = abs(n.x) > abs(n.z) ? p.zy : p.xy;
+		float varnish = smoothstep(0.54, 0.74, gnoise(vec2(face.x * 0.043, face.y * 0.0045)) * 0.65 + gnoise(vec2(face.x * 0.19, face.y * 0.012)) * 0.35);
+		body = mix(body, vec3(0.085, 0.052, 0.045), varnish * 0.62);
+		strata = mix(strata, body, formations);
+		// Loose ground takes the color of the rock above it, with dry scrub.
+		vec3 dust = mix(body * 1.15, sand, 0.45) * (0.72 + mixed * 0.5);
+		dust = mix(dust, vec3(0.175, 0.155, 0.075) * (0.6 + fine * 0.8), smoothstep(0.52, 0.70, mid * 0.6 + macro * 0.4) * 0.55);
+		dust = mix(dust, dust * vec3(0.55, 0.50, 0.48), smoothstep(0.60, 0.68, fine) * 0.6);
+		col = mix(col, dust, formations * arid_w);
+	}
 	rock = mix(rock, strata, arid_w);
 	col = mix(col, rock, rocky);
 

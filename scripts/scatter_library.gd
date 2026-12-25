@@ -6,8 +6,8 @@ extends RefCounted
 
 const Tex = preload("res://scripts/procedural_textures.gd")
 
-const ALL_KINDS: Array[String] = ["fir", "larch", "krummholz", "broadleaf", "birch", "shrub", "herb",
-	"fir_far", "larch_far", "broadleaf_far", "birch_far", "rock", "grass"]
+const ALL_KINDS: Array[String] = ["fir", "larch", "krummholz", "broadleaf", "birch", "pine", "shrub", "herb",
+	"fir_far", "larch_far", "broadleaf_far", "birch_far", "pine_far", "rock", "grass"]
 # Heading of the lee side: Mt. Fuji's prevailing wind is from the southwest.
 const LEE_YAW: float = PI / 4.0
 
@@ -71,6 +71,8 @@ static func mesh(kind: String) -> Mesh:
 			"krummholz": _cache[kind] = _krummholz()
 			"broadleaf": _cache[kind] = _broadleaf(50, 0.0)
 			"birch": _cache[kind] = _broadleaf(30, 1.0)
+			"pine": _cache[kind] = _pine()
+			"pine_far": _cache[kind] = _impostor(Vector2(3, 1), 0.44)
 			"shrub": _cache[kind] = _bush(15, 0.30, 0.34)
 			"herb": _cache[kind] = _bush(7, 0.40, 0.14)
 			"fir_far": _cache[kind] = _impostor(Vector2(0, 1), 0.36)
@@ -134,7 +136,7 @@ static func _krummholz() -> Mesh:
 	return b.commit()
 
 # Leaf-cluster cards around `count` points of a squashed sphere.
-static func _leaf_ball(b: Builder, rng: RandomNumberGenerator, count: int, center: Vector3, radius: Vector3, card: float) -> void:
+static func _leaf_ball(b: Builder, rng: RandomNumberGenerator, count: int, center: Vector3, radius: Vector3, card: float, cell: Vector2 = Vector2(1, 0)) -> void:
 	for i in range(count):
 		var fy := 1.0 - 2.0 * (i + 0.5) / count
 		var a := i * 2.39996
@@ -147,7 +149,7 @@ static func _leaf_ball(b: Builder, rng: RandomNumberGenerator, count: int, cente
 		var shade := lerpf(0.6, 1.0, (fy + 1.0) * 0.5)
 		var nn := dir + Vector3.UP * 0.35
 		b.quad([p - ux + uy, p + ux + uy, p + ux - uy, p - ux - uy], [nn - ux + uy, nn + ux + uy, nn + ux - uy, nn - ux - uy],
-			[shade, shade, shade * 0.85, shade * 0.85], Vector2(1, 0), [1.0, 0.8, 0.8, 1.0])
+			[shade, shade, shade * 0.85, shade * 0.85], cell, [1.0, 0.8, 0.8, 1.0])
 
 static func _broadleaf(cards: int, pale: float) -> Mesh:
 	var b := Builder.new()
@@ -162,6 +164,19 @@ static func _broadleaf(cards: int, pale: float) -> Mesh:
 		var c: Vector3 = lobe[0] * Vector3(spread, 1.0, spread)
 		var r: float = lobe[1]
 		_leaf_ball(b, rng, cards / 5, c, Vector3(r * spread, r, r * spread), 0.125)
+	return b.commit()
+
+# Japanese red/black pine (also passes for Monterey cypress): a leaning bare
+# trunk carrying flat, separate pads of needles.
+static func _pine() -> Mesh:
+	var b := Builder.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	b.trunk(0.88, 0.026, 0.12, Vector3(0.07, 0, 0.03))
+	for pad in [[Vector3(0.07, 0.94, 0.03), 0.15], [Vector3(-0.09, 0.84, 0.08), 0.17], [Vector3(0.20, 0.80, -0.04), 0.17],
+			[Vector3(0.03, 0.73, -0.17), 0.18], [Vector3(-0.19, 0.66, -0.05), 0.15], [Vector3(0.16, 0.62, 0.16), 0.17]]:
+		var r: float = pad[1]
+		_leaf_ball(b, rng, 9, pad[0], Vector3(r, r * 0.26, r), 0.125, Vector2(3, 0))
 	return b.commit()
 
 # A trunkless mound, wider than tall.

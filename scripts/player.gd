@@ -67,6 +67,8 @@ var tube_manager: Node = null
 const FOLLOW_DISTANCE: float = 0.52
 const FOLLOW_HEIGHT: float = 0.17
 var is_fpv: bool = true
+var _fpv_rest: Basis
+var _view_shake := Vector3.ZERO
 
 # Drone model
 const DroneModel = preload("res://scripts/drone_model.gd")
@@ -251,6 +253,7 @@ func _build_drone_model() -> void:
 	# Attach fpv_camera to drone_pivot so camera and frame tilt together as one unit.
 	# From the FPV camera view, the frame appears fixed; the world tilts.
 	fpv_camera.reparent(drone_pivot, true)
+	_fpv_rest = fpv_camera.basis
 	_drone_model = DroneModel.new()
 	drone_pivot.add_child(_drone_model)
 
@@ -269,6 +272,14 @@ func _update_follow_camera() -> void:
 		var up = Vector3.UP * FOLLOW_HEIGHT
 		follow_camera.global_position = global_position + behind + up
 		follow_camera.look_at(global_position, Vector3.UP)
+		follow_camera.basis *= Basis.from_euler(_view_shake)
+
+# Turns both cameras by a small rotation (radians) relative to their rest
+# pose; Vector3.ZERO puts them back exactly.
+func set_view_shake(shake: Vector3) -> void:
+	_view_shake = shake
+	fpv_camera.basis = _fpv_rest * Basis.from_euler(shake)
+	_update_follow_camera()
 
 func _bounce() -> void:
 	if tube_manager:
@@ -286,9 +297,7 @@ func _bounce() -> void:
 	speed *= BOUNCE_DAMPING
 	speed = max(speed, MIN_SPEED)
 	if post_process:
-		var active_cam = get_viewport().get_camera_3d()
-		if active_cam:
-			post_process.shake(active_cam, 0.2, 0.15)
+		post_process.shake(0.25, 0.025)
 
 func _apply_tube_god_orientation(delta: float) -> void:
 	var info: Dictionary = tube_manager.get_tube_info_near(global_position)
@@ -374,9 +383,7 @@ func _tube_bounce() -> void:
 	speed = max(speed * BOUNCE_DAMPING * BOUNCE_DAMPING, MIN_SPEED)
 	_respawn_grace = 0.2
 	if post_process:
-		var active_cam := get_viewport().get_camera_3d()
-		if active_cam:
-			post_process.shake(active_cam, 0.2, 0.15)
+		post_process.shake(0.25, 0.025)
 
 func _crash() -> void:
 	_is_crashed = true
@@ -385,9 +392,7 @@ func _crash() -> void:
 		sfx.play_crash()
 	if post_process:
 		post_process.flash()
-		var active_cam = get_viewport().get_camera_3d()
-		if active_cam:
-			post_process.shake(active_cam)
+		post_process.shake()
 
 func respawn() -> void:
 	_is_crashed = false

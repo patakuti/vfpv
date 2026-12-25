@@ -18,25 +18,19 @@ const COLOR_RING_B: Color = Color(1.0, 0.10, 0.85)
 const COLOR_SPINE: Color = Color(0.95, 0.95, 0.95)
 const RING_INTERVAL: int = 4  # bright ring every N segments
 
-# ─── Rival trails ─────────────────────────────────────────────────────────
-const TRAIL_LENGTH: int = 8     # nodes per rival trail
-const TRAIL_DIST: float = 1.5   # meters between trail nodes
-
 # ─── Rivals ────────────────────────────────────────────────────────────────
-const RIVAL_SPAWN_AHEAD: float = 150.0
-const RIVAL_DESPAWN_BEHIND: float = 100.0
-const RIVAL_MAX: int = 5
-const RIVAL_SPEED_MIN: float = 35.0
-const RIVAL_SPEED_MAX: float = 65.0
+const RivalModels = preload("res://scripts/rival_models.gd")
 
-const RIVAL_DRONE_COLORS: Array = [
-	Color(0.9, 0.15, 0.1),
-	Color(0.1, 0.75, 0.2),
-	Color(0.95, 0.55, 0.0),
-	Color(0.7, 0.1, 0.9),
-]
-
-enum RivalType { DRONE, JET, POD }
+const RIVAL_SPAWN_AHEAD: float = 140.0
+const RIVAL_SPAWN_BEHIND: float = 60.0
+const RIVAL_DESPAWN_BEHIND: float = 110.0
+const RIVAL_DESPAWN_AHEAD: float = 260.0
+const RIVAL_START_DISTANCES: Array[float] = [22.0, 40.0, 62.0, 88.0, 118.0]
+const RIVAL_MAX: int = 12
+const RIVAL_OVERTAKER_SHARE: float = 0.3
+const RIVAL_FORMATION_SHARE: float = 0.2
+const RIVAL_LANE: float = 0.38   # share of the tube radius for the base position
+const RIVAL_SWAY: float = 0.17   # and for weaving around it
 
 # ─── State ─────────────────────────────────────────────────────────────────
 var _enabled: bool = false
@@ -143,6 +137,8 @@ func _reset() -> void:
 	# Build all initial segments so the tube is fully enclosed on entry
 	for si in range(LOOK_BEHIND + LOOK_AHEAD):
 		_create_segment(si)
+	for ahead in RIVAL_START_DISTANCES:
+		_spawn_rival(ahead)
 
 func _clear_all() -> void:
 	for key in _segments:
@@ -200,7 +196,7 @@ func _process(delta: float) -> void:
 	_rival_timer -= delta
 	if _rival_timer <= 0.0 and _rivals.size() < RIVAL_MAX:
 		_spawn_rival()
-		_rival_timer = randf_range(1.0, 3.0)
+		_rival_timer = randf_range(0.5, 1.6)
 
 # ─── Path generation ───────────────────────────────────────────────────────
 func _find_player_seg() -> int:
@@ -348,222 +344,58 @@ func _sample_path(path_dist: float) -> Dictionary:
 
 # ─── Rivals ────────────────────────────────────────────────────────────────
 func _update_rivals(delta: float) -> void:
-	var to_remove: Array[int] = []
-	for i in range(_rivals.size()):
+	for i in range(_rivals.size() - 1, -1, -1):
 		var r: Dictionary = _rivals[i]
-		r.path_dist = float(r.path_dist) + float(r.speed) * delta
-		if float(r.path_dist) < _player_dist - RIVAL_DESPAWN_BEHIND:
-			to_remove.append(i)
-			continue
-		var sample: Dictionary = _sample_path(float(r.path_dist))
-		if sample.is_empty():
-			to_remove.append(i)
+		r.path_dist += r.speed * delta
+		r.age += delta
+		var ahead: float = r.path_dist - _player_dist
+		var sample: Dictionary = _sample_path(r.path_dist)
+		if ahead < -RIVAL_DESPAWN_BEHIND or ahead > RIVAL_DESPAWN_AHEAD or sample.is_empty():
+			r.node.queue_free()
+			_rivals.remove_at(i)
 			continue
 		var tan: Vector3 = sample["tan"]
 		var norm: Vector3 = sample["norm"]
-		var pos: Vector3 = sample["pos"]
 		var right: Vector3 = tan.cross(norm).normalized()
-		var off: Vector2 = r.get("offset", Vector2.ZERO)
-		pos += norm * off.y + right * off.x
-		r.node.global_transform = Transform3D(Basis(right, norm, -tan), pos)
+		# Weave around the base position; bank into the sideways movement.
+		var t: float = r.age * r.rate + r.phase
+		var sway := Vector2(sin(t), sin(t * 1.37 + 1.0) * 0.7) * TUBE_RADIUS * RIVAL_SWAY
+		var drift: float = cos(t) * r.rate * TUBE_RADIUS * RIVAL_SWAY
+		var off: Vector2 = r.offset + sway
+		var pos: Vector3 = sample["pos"] + norm * off.y + right * off.x
+		var basis := Basis(right, norm, -tan) * Basis(Vector3.UP, -drift * 0.02) * Basis(Vector3.BACK, clampf(-drift * 0.09, -0.9, 0.9))
+		# Grow in over the first moments instead of popping up.
+		r.node.global_transform = Transform3D(basis.scaled_local(Vector3.ONE * r.size * smoothstep(0.0, 0.6, r.age)), pos)
+		for s in r.spinners:
+			s[0].rotate_object_local(s[1], s[2] * delta)
 
-	for i in range(to_remove.size() - 1, -1, -1):
-		var idx: int = to_remove[i]
-		_rivals[idx].node.queue_free()
-		_rivals.remove_at(idx)
-
-func _spawn_rival() -> void:
-	if _rivals.size() >= RIVAL_MAX:
+# ahead: distance from the player, or 0 to pick a place out of sight.
+func _spawn_rival(ahead: float = 0.0) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var player_speed: float = _player.speed if _player else 80.0
+	var overtaking := ahead == 0.0 and rng.randf() < RIVAL_OVERTAKER_SHARE
+	var start := _player_dist + (ahead if ahead > 0.0 else (-RIVAL_SPAWN_BEHIND if overtaking else RIVAL_SPAWN_AHEAD))
+	var speed := clampf(player_speed + (rng.randf_range(8.0, 20.0) if overtaking else rng.randf_range(-20.0, -6.0)), 10.0, 400.0)
+	var angle := rng.randf() * TAU
+	var base := Vector2(cos(angle), sin(angle)) * sqrt(rng.randf_range(0.15, 1.0)) * TUBE_RADIUS * RIVAL_LANE
+	var type: String = RivalModels.TYPES[rng.randi() % RivalModels.TYPES.size()]
+	var phase := rng.randf() * TAU
+	var rate := rng.randf_range(0.5, 1.1)
+	if rng.randf() < RIVAL_FORMATION_SHARE and _rivals.size() <= RIVAL_MAX - 3:
+		# Three of a kind in a V, moving as one
+		var livery := rng.randi()
+		for slot in [Vector3(0, 0, 0), Vector3(-3.6, -0.6, 7.0), Vector3(3.6, -0.6, 7.0)]:
+			var twin := RandomNumberGenerator.new()
+			twin.seed = livery
+			_add_rival(type, twin, start - slot.z, speed, base * 0.5 + Vector2(slot.x, slot.y), phase, rate, 1.15)
 		return
-	var rtype: int = randi() % 3
-	var player_speed: float = float(_player.speed) if _player else 80.0
-	var speed: float = clampf(player_speed + randf_range(-10.0, -5.0), 10.0, 400.0)
-	# Random offset within inner 40% of tube radius so rivals stay near center
-	var angle: float = randf() * TAU
-	var dist: float = randf() * TUBE_RADIUS * 0.3
-	var offset := Vector2(cos(angle), sin(angle)) * dist
-	var node := _build_rival(rtype)
-	_add_trail(node, _trail_color(rtype), _trail_origins(rtype))
+	_add_rival(type, rng, start, speed, base, phase, rate, rng.randf_range(1.05, 1.5))
+
+func _add_rival(type: String, rng: RandomNumberGenerator, dist: float, speed: float, offset: Vector2, phase: float, rate: float, size: float) -> void:
+	var node := RivalModels.build(type, rng)
 	add_child(node)
 	_rivals.append({
-		"type": rtype,
-		"path_dist": _player_dist + RIVAL_SPAWN_AHEAD,
-		"speed": speed,
-		"offset": offset,
-		"node": node,
+		"path_dist": dist, "speed": speed, "offset": offset, "phase": phase, "rate": rate,
+		"size": size, "age": 0.0, "node": node, "spinners": node.get_meta("spinners"),
 	})
-
-# ─── Rival model builders ──────────────────────────────────────────────────
-func _mat(color: Color, roughness: float = 0.6, metallic: float = 0.2) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = roughness
-	m.metallic = metallic
-	return m
-
-func _emit_mat(albedo: Color, emit: Color, energy: float = 2.5) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = albedo
-	m.emission_enabled = true
-	m.emission = emit
-	m.emission_energy_multiplier = energy
-	return m
-
-func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: StandardMaterial3D, rot: Vector3 = Vector3.ZERO) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	parent.add_child(mi)
-
-func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3, mat: StandardMaterial3D, rot: Vector3 = Vector3.ZERO) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mesh.radial_segments = 8
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	parent.add_child(mi)
-
-func _build_rival(rtype: int) -> Node3D:
-	# Wrapper holds position/rotation (set each frame via global_transform).
-	# The inner model node holds the scale so it is not overwritten each frame.
-	var wrapper := Node3D.new()
-	var model: Node3D
-	match rtype:
-		RivalType.DRONE: model = _build_drone()
-		RivalType.JET:   model = _build_jet()
-		RivalType.POD:   model = _build_pod()
-		_: model = Node3D.new()
-	wrapper.add_child(model)
-	return wrapper
-
-func _build_drone() -> Node3D:
-	var root := Node3D.new()
-	var accent_col: Color = RIVAL_DRONE_COLORS[randi() % RIVAL_DRONE_COLORS.size()]
-	var carbon := _mat(Color(0.10, 0.10, 0.13), 0.35, 0.4)
-	var dark   := _mat(Color(0.18, 0.18, 0.22), 0.25, 0.7)
-	var accent := _emit_mat(accent_col, accent_col, 3.0)
-
-	_box(root, Vector3(0.45, 0.08, 0.55), Vector3.ZERO, carbon)
-	_box(root, Vector3(0.35, 0.02, 0.40), Vector3(0, -0.05, 0), dark)
-
-	for ang in [45.0, -45.0]:
-		_box(root, Vector3(0.06, 0.04, 1.1), Vector3.ZERO, carbon, Vector3(0, deg_to_rad(ang), 0))
-
-	var motor_offsets := [
-		Vector3(0.46, 0.0, 0.46), Vector3(-0.46, 0.0, 0.46),
-		Vector3(0.46, 0.0, -0.46), Vector3(-0.46, 0.0, -0.46),
-	]
-	for mp: Vector3 in motor_offsets:
-		_cyl(root, 0.06, 0.06, mp, dark)
-		_cyl(root, 0.18, 0.01, mp + Vector3(0, 0.04, 0), accent)
-
-	_box(root, Vector3(0.02, 0.03, 0.40), Vector3( 0.24, 0.01, 0), accent)
-	_box(root, Vector3(0.02, 0.03, 0.40), Vector3(-0.24, 0.01, 0), accent)
-	return root
-
-func _build_jet() -> Node3D:
-	var root := Node3D.new()
-	var silver  := _mat(Color(0.70, 0.72, 0.75), 0.25, 0.8)
-	var dark    := _mat(Color(0.15, 0.15, 0.20), 0.40, 0.6)
-	var exhaust := _emit_mat(Color(0.4, 0.6, 1.0), Color(0.2, 0.4, 1.0), 3.5)
-	var cockpit := _emit_mat(Color(0.3, 0.8, 1.0), Color(0.1, 0.6, 1.0), 1.5)
-
-	# Fuselage (elongated along Z, which is "backward" in model space — forward is -Z)
-	_box(root, Vector3(0.28, 0.22, 1.8), Vector3.ZERO, silver)
-	# Nose
-	_box(root, Vector3(0.16, 0.14, 0.5), Vector3(0, 0, -1.15), dark)
-	# Cockpit bubble
-	var cmi := MeshInstance3D.new()
-	var csph := SphereMesh.new(); csph.radius = 0.13; csph.height = 0.22
-	cmi.mesh = csph; cmi.material_override = cockpit
-	cmi.position = Vector3(0, 0.15, -0.5)
-	root.add_child(cmi)
-	# Wings (one box centered, wide in X)
-	_box(root, Vector3(2.0, 0.05, 0.55), Vector3(0, 0, 0.25), silver)
-	# Tail fin (vertical)
-	_box(root, Vector3(0.05, 0.40, 0.40), Vector3(0, 0.22, 0.75), dark)
-	# Horizontal stabilizer
-	_box(root, Vector3(0.80, 0.05, 0.28), Vector3(0, 0, 0.78), dark)
-	# Engine exhaust ring
-	_cyl(root, 0.10, 0.28, Vector3(0, 0, 1.05), exhaust)
-	return root
-
-func _build_pod() -> Node3D:
-	var root := Node3D.new()
-	var body_mat := _mat(Color(0.08, 0.08, 0.12), 0.5, 0.3)
-	var glow_l   := _emit_mat(Color(0.1, 1.0, 0.5), Color(0.0, 1.0, 0.4), 3.5)
-	var glow_r   := _emit_mat(Color(0.5, 0.1, 1.0), Color(0.3, 0.0, 1.0), 3.5)
-	var core_mat := _emit_mat(Color(0.8, 0.8, 1.0), Color(0.6, 0.6, 1.0), 2.0)
-
-	# Flattened disc body
-	var bmi := MeshInstance3D.new()
-	var bsph := SphereMesh.new(); bsph.radius = 0.5; bsph.height = 1.0
-	bmi.mesh = bsph; bmi.material_override = body_mat
-	bmi.scale = Vector3(1.0, 0.42, 1.3)
-	root.add_child(bmi)
-
-	# Engine pods (left / right), oriented along Z
-	for side in [-1.0, 1.0]:
-		var glow: StandardMaterial3D = glow_l if side > 0 else glow_r
-		_cyl(root, 0.07, 1.0, Vector3(side * 0.55, 0, 0.05), glow, Vector3(deg_to_rad(90), 0, 0))
-		# Exhaust ring at rear of pod
-		_cyl(root, 0.12, 0.03, Vector3(side * 0.55, 0, 0.55), glow)
-
-	# Center glow spine along Z
-	_box(root, Vector3(0.03, 0.03, 1.1), Vector3.ZERO, core_mat)
-	return root
-
-# ─── Rival trails ──────────────────────────────────────────────────────────
-func _trail_color(rtype: int) -> Color:
-	match rtype:
-		RivalType.DRONE: return RIVAL_DRONE_COLORS[randi() % RIVAL_DRONE_COLORS.size()]
-		RivalType.JET:   return Color(0.35, 0.55, 1.0)
-		RivalType.POD:   return Color(0.0, 1.0, 0.55)
-	return Color.WHITE
-
-func _trail_origins(rtype: int) -> Array:
-	match rtype:
-		RivalType.DRONE:
-			# 4 motor positions matching _build_drone() motor_offsets
-			return [Vector3(0.46, 0, 0.46), Vector3(-0.46, 0, 0.46),
-					Vector3(0.46, 0, -0.46), Vector3(-0.46, 0, -0.46)]
-		RivalType.JET:
-			# Single center exhaust matching _build_jet() exhaust ring position
-			return [Vector3(0, 0, 1.05)]
-		RivalType.POD:
-			# Left/right pod exhaust rings matching _build_pod() rear exhaust
-			return [Vector3(0.55, 0, 0.55), Vector3(-0.55, 0, 0.55)]
-	return [Vector3.ZERO]
-
-func _add_trail(wrapper: Node3D, color: Color, origins: Array) -> void:
-	# For each origin, spawn TRAIL_LENGTH glowing spheres extending in +Z (behind).
-	# As children of the wrapper, positions auto-update each frame for free.
-	# Each node uses rival_trail.gdshader so color pulses and ripples over TIME.
-	var shader := load("res://shaders/rival_trail.gdshader") as Shader
-	for origin: Vector3 in origins:
-		for j in range(TRAIL_LENGTH):
-			var t := 1.0 - float(j) / float(TRAIL_LENGTH)
-			var mi := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.22 * t
-			sm.height = sm.radius * 2.0
-			sm.radial_segments = 4
-			sm.rings = 2
-			mi.mesh = sm
-			var mat := ShaderMaterial.new()
-			mat.shader = shader
-			mat.set_shader_parameter("base_color", color)
-			mat.set_shader_parameter("node_index", float(j))
-			mat.set_shader_parameter("emission_energy", 5.5 * t)
-			mi.material_override = mat
-			mi.position = Vector3(origin.x, origin.y, origin.z + float(j + 1) * TRAIL_DIST)
-			wrapper.add_child(mi)

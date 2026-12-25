@@ -44,11 +44,17 @@ void sky() {
 			vec3 cloud_col = mix(vec3(0.50, 0.56, 0.66), vec3(1.0) * mix(vec3(1.0), sun_col, 0.6), lit);
 			cloud_col += sun_col * pow(sun_amount, 24.0) * 0.5 * (1.0 - cloud);
 			cloud *= smoothstep(0.02, 0.22, dir.y) * 0.92;
+			// Clouds thin out in front of the sun, so it can always be found.
+			cloud *= mix(1.0, 0.30, smoothstep(0.9890, 0.9985, sun_amount));
 			col = mix(col, cloud_col, cloud);
 		}
-		float disc = smoothstep(0.99986, 0.99995, sun_amount);
-		float glow = pow(sun_amount, 700.0) * 0.6 + pow(sun_amount, 60.0) * 0.12;
-		col += sun_col * (disc * 6.0 + glow) * (1.0 - cloud * 0.85) * smoothstep(-0.01, 0.01, dir.y);
+		// The real disc is only 0.53 degrees wide; what one remembers of the
+		// sun is its glare. Disc ~1.7 degrees, then three layers of glare.
+		float disc = smoothstep(0.99982, 0.99990, sun_amount);
+		float glare = pow(sun_amount, 3500.0) * 2.2 + pow(sun_amount, 420.0) * 0.75 + pow(sun_amount, 48.0) * 0.20;
+		float above = smoothstep(-0.01, 0.01, dir.y);
+		col += mix(sun_col, vec3(1.0), 0.35) * disc * 6.0 * (1.0 - cloud * 0.5) * above;
+		col += sun_col * glare * (1.0 - cloud * 0.35) * above;
 		COLOR = col;
 	}
 }
