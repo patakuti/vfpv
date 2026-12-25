@@ -77,6 +77,12 @@ void fragment() {
 		if (abs(n.y) < 0.05) {
 			col = vec3(0.42, 0.39, 0.34) * (0.8 + 0.3 * seed);  // gable wall
 		}
+	} else if (local_normal.y < -0.5) {
+		// Underside: plain panels with open joints
+		vec2 g = abs(fract(local_pos.xz / 2.4) - 0.5) * 2.4;
+		float w = max(fwidth(local_pos.x) + fwidth(local_pos.z), 0.005);
+		float joint = smoothstep(1.17 - w, 1.17 + w, max(g.x, g.y)) * (1.0 - smoothstep(0.1, 0.8, w));
+		col = mix(vec3(0.30, 0.30, 0.29), wall, style == 5 ? 1.0 : 0.25) * (1.0 - 0.4 * joint);
 	} else if (abs(local_normal.y) > 0.5) {
 		// Flat roof: gravel, patched, with a parapet around the edge
 		vec2 e = size.xz * 0.5 - abs(local_pos.xz);

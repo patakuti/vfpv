@@ -23,7 +23,9 @@ static func mesh(kind: String) -> Mesh:
 					[Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5), Vector3(-0.5, 1, -0.5), Vector3(0.5, 1, -0.5)],
 					[Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 1, -0.5), Vector3(0.5, 1, 0.5)],
 					[Vector3(-0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(-0.5, 1, 0.5), Vector3(-0.5, 1, -0.5)],
-					[Vector3(-0.5, 1, 0.5), Vector3(0.5, 1, 0.5), Vector3(0.5, 1, -0.5), Vector3(-0.5, 1, -0.5)]])
+					[Vector3(-0.5, 1, 0.5), Vector3(0.5, 1, 0.5), Vector3(0.5, 1, -0.5), Vector3(-0.5, 1, -0.5)],
+					# Seen from below on skybridges, gates and awnings
+					[Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 0, 0.5), Vector3(-0.5, 0, 0.5)]])
 			"gable": _cache[kind] = _roof(0.5)
 			"hip": _cache[kind] = _roof(0.22)
 			"drum": _cache[kind] = _drum(0.5)
@@ -44,6 +46,7 @@ static func _drum(top: float) -> Mesh:
 	const N := 12
 	var faces := []
 	var lid := []
+	var base := []
 	for i in range(N):
 		var a := TAU * i / N
 		var b := TAU * (i + 1) / N
@@ -51,7 +54,9 @@ static func _drum(top: float) -> Mesh:
 		var pb := Vector3(cos(b), 0, -sin(b))
 		faces.append([pa * 0.5, pb * 0.5, pb * top + Vector3.UP, pa * top + Vector3.UP])
 		lid.append(pa * top + Vector3.UP)
+		base.push_front(pa * 0.5)
 	faces.append(lid)
+	faces.append(base)
 	return _polyhedron(faces)
 
 # Faces are given counterclockwise seen from outside.
